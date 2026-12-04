@@ -86,8 +86,8 @@ object RobotConstants {
     // Positive angles turn the turret to the LEFT (counterclockwise seen from above).
     // Measured in Test TeleOp by eye: straight forward at 0.1, straight right at 0.35, straight back at 0.61.
     // (The line through forward and back puts straight right at 0.355: within the 0.01 step.)
-    const val TURRET_POSITION_AT_0_DEGREES = 0.260     // shooter pointing straight forward
-    const val TURRET_POSITION_AT_CALIBRATION = 0.750  // shooter pointing straight BACK, reached by turning RIGHT
+    const val TURRET_POSITION_AT_0_DEGREES = 0.270
+    const val TURRET_POSITION_AT_CALIBRATION = 0.760  // shooter pointing straight BACK, reached by turning RIGHT
     const val TURRET_CALIBRATION_DEGREES = -180.0
     // One full turn is 1.02 of the servo range, so the servo cannot quite reach every direction: servo 0 points
     // 35 degrees LEFT, servo 1 points 318 degrees RIGHT (= 42 degrees left). Between 35 and 42 degrees to the
@@ -99,11 +99,13 @@ object RobotConstants {
     // Both turret servos turn the same gear. If they fight (buzzing, and the turret does not move),
     // one of them turns the wrong way: flip this to true.
     const val TURRET_SERVO_2_REVERSED = false
-    // How fast the servos really turn the turret (measure it: Shooter Tuner step 2). This does NOT slow the
-    // turret down: the servos always go full speed. It is only used to guess when the turret has got where
-    // we sent it (Turret.isSettled(), so the shooter waits before it says READY).
+    // How fast the servos really turn the turret (measure it: Shooter Tuner step 2).
+    // Used to guess when the turret has arrived (Turret.isSettled()) and as the full-speed reference for
+    // TURRET_SPEED_SCALE below.
     // Too high: READY comes before the turret gets there. Too low: READY comes late.
     const val TURRET_DEGREES_PER_SECOND = 135.0
+    // Scales the turret servo speed (0.05 to 1.0). 1.0 = full speed (no slowing), 0.5 = 50% speed for testing.
+    const val TURRET_SPEED_SCALE = 0.85
     // Auto-aim points the turret from where the robot WILL be this many seconds from now (from its speed and
     // turn rate), so the turret keeps up while the robot drives and turns instead of trailing behind.
     // Turret trails behind when you turn the robot: make it bigger. Runs ahead or wobbles: smaller. 0 = off.

@@ -119,21 +119,12 @@ abstract class SimpleTele(private val alliance: Alliance) : OpMode() {
         for (hub in hubs) {
             hub.clearBulkCache()
         }
-        loopMs = loopTimer.milliseconds()
-        loopTimer.reset()
         follower.update()
         val pose = follower.pose()
         val velocity = follower.velocity()   // on the field: vx, vy in inches per second, omega in radians per second
 
         drive(pose)
         shooterButtons()
-
-        // TELEOP is over: stop the flywheel once (rule G404). Then press STOP on the Driver Station.
-        if (!flywheelStoppedAtEnd && matchTimer.seconds() > RobotConstants.TELEOP_SECONDS) {
-            shooter.isOn = false
-            flywheelStoppedAtEnd = true
-        }
-
         // Use the manually set RPM and hood in both AUTO and MANUAL aim.
         shooter.rpmOverride = manualRpm
         shooter.hoodOverride = manualHood
@@ -223,7 +214,7 @@ abstract class SimpleTele(private val alliance: Alliance) : OpMode() {
             manualAim = !manualAim
         }
 
-        // Pick the up CELL by hand: the one on your left or right.
+        // Pick the up CELL by hand: the one on the driver's left or right
         if (gamepad1.dpadLeftWasPressed() || gamepad2.dpadLeftWasPressed()) {
             hive.upCell = cellOnLeft
         }
@@ -234,10 +225,10 @@ abstract class SimpleTele(private val alliance: Alliance) : OpMode() {
         // Gamepad 1 dpad up / down: manually set flywheel RPM (+/- 100).
         // (OPTIONS + dpad down is the corner position reset instead.)
         if (gamepad1.dpadUpWasPressed() && !gamepad1.options) {
-            manualRpm = (manualRpm + 100.0).coerceIn(0.0, RobotConstants.SET_MAX_RPM)
+            manualRpm = (manualRpm + 50.0).coerceIn(0.0, RobotConstants.SET_MAX_RPM)
         }
         if (driverDpadDown && !gamepad1.options) {
-            manualRpm = (manualRpm - 100.0).coerceIn(0.0, RobotConstants.SET_MAX_RPM)
+            manualRpm = (manualRpm - 0.0).coerceIn(0.0, RobotConstants.SET_MAX_RPM)
         }
 
         // Gamepad 2 dpad up / down: manually set hood position (+/- 0.1).

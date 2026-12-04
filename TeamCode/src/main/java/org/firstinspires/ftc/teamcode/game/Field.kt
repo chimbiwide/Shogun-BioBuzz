@@ -33,13 +33,15 @@ enum class HiveCell {
 object Field {
     const val SIZE = 144.0
 
-    const val RED_HIVE_X = 58.75
-    const val BLUE_HIVE_X = SIZE - 58.75
+    // Measured on the robot from SimpleTeleRed (audience-side up CELL opening at x = 51.6, y = 59.2).
+    // Each alliance only aims from its own start corner, so BLUE's HIVE is written from the BLUE wall (x = SIZE).
+    const val RED_HIVE_X = 51.6
+    const val BLUE_HIVE_X = SIZE - RED_HIVE_X
     const val HIVE_Y = 70.9
     // A CELL's opening is at its OUTER end (the end away from the pivot), about this far from the pivot.
     // The opening faces the wall that CELL points at. Aim here, and tune the shot table to this point.
-    // (The CAD puts the middle of an up CELL's opening about 16 to 17 in from the pivot.)
-    const val OPENING_OFFSET = 16.5
+    // 70.9 - 11.7 = 59.2 (measured audience-side opening y).
+    const val OPENING_OFFSET = 11.7
 
     // Each CELL has a row of 4 AprilTags on its bottom, facing down toward the floor (manual section 9.9).
     // The middle of that row is at these heights and distances from the pivot (along y):

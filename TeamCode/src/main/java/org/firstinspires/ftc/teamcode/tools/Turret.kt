@@ -7,6 +7,7 @@ import org.firstinspires.ftc.teamcode.RobotConstants
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sign
 
 /**
  * The turntable that points the shooter. Two servos turn the same gear, so both always get the same position.
@@ -38,20 +39,45 @@ class Turret(hardwareMap: HardwareMap) {
     /** The middle of the turret's range: the direction where it has the most room to turn both ways. */
     val middleDegrees = (minDegrees + maxDegrees) / 2.0
 
-    // For isSettled(): when the last move started, and how long it takes.
+    // For isSettled() and speed limiting (TURRET_SPEED_SCALE): where we want to end up, and timers.
+    private var targetServoPosition = RobotConstants.TURRET_POSITION_AT_0_DEGREES
+    private val stepTimer = ElapsedTime()
+    private var hasStepped = false
     private val moveTimer = ElapsedTime()
     private var moveSeconds = 0.0
 
     init {
         // Only sets the direction. Nothing may move during INIT.
+        // ay keke
         if (RobotConstants.TURRET_SERVO_2_REVERSED) {
             servo2.direction = Servo.Direction.REVERSE
         }
     }
 
-    /** Send this servo position (0 to 1) to both servos. */
+    /** Send this servo position (0 to 1) to both servos (rate-limited when TURRET_SPEED_SCALE < 1.0). */
     fun setServoPosition(position: Double) {
-        val newPosition = position.coerceIn(0.0, 1.0)
+        val wanted = position.coerceIn(0.0, 1.0)
+        targetServoPosition = wanted
+
+        val speedScale = RobotConstants.TURRET_SPEED_SCALE.coerceIn(0.05, 1.0)
+        val newPosition = if (speedScale >= 1.0) {
+            hasStepped = false
+            wanted
+        } else {
+            val dt = if (!hasStepped) {
+                hasStepped = true
+                stepTimer.reset()
+                0.02
+            } else {
+                val elapsed = stepTimer.seconds()
+                stepTimer.reset()
+                elapsed.coerceIn(0.0, 0.1)
+            }
+            val maxDegrees = RobotConstants.TURRET_DEGREES_PER_SECOND * speedScale * dt
+            val maxStep = abs(positionPerDegree()) * maxDegrees
+            val delta = wanted - servoPosition
+            if (abs(delta) <= maxStep) wanted else servoPosition + sign(delta) * maxStep
+        }
 
         // How long until the turret gets there: what is left of the last move, plus this move.
         val stillMoving = (moveSeconds - moveTimer.seconds()).coerceAtLeast(0.0)
@@ -74,7 +100,7 @@ class Turret(hardwareMap: HardwareMap) {
      * TURRET_DEGREES_PER_SECOND. It does not measure anything.
      */
     fun isSettled(): Boolean {
-        return moveTimer.seconds() >= moveSeconds
+        return abs(targetServoPosition - servoPosition) <= 1e-4 && moveTimer.seconds() >= moveSeconds
     }
 
     /** True if the turret can point this way without going past the ends of the servo. */
