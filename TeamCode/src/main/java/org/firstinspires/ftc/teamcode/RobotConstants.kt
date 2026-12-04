@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode
 
+import org.firstinspires.ftc.teamcode.tools.Hood
 import org.firstinspires.ftc.teamcode.tools.ShotSetting
 
 /**
@@ -64,16 +65,16 @@ object RobotConstants {
     // Our own speed control for the flywheel (Flywheel.kt), with speeds in ticks per second:
     //   power = P * error + I * (sum of error * seconds) + D * (change in error per second) + F * target speed
     // F alone should give about the right power: F = 1 / (ticks per second at full power).
-    const val FLYWHEEL_P = 0.025
-    const val FLYWHEEL_I = 0.04
+    const val FLYWHEEL_P = 0.005
+    const val FLYWHEEL_I = 0.01
     const val FLYWHEEL_D = 0.0001
-    const val FLYWHEEL_F = 0.00088
-
+    const val FLYWHEEL_F = 0.0009
     // ---------------- Hood ----------------
     // A small gear drives a big curved gear on the hood, so only part of the servo range is safe.
-    // Find where the hood stops in both directions with the Shooter Tuner, then set these a little inside.
-    const val HOOD_MIN_POSITION = 0.38
-    const val HOOD_MAX_POSITION = 0.9
+    // The safe range is set in tools/Hood.kt (START_POSITION and END_POSITION). These copy it, so the
+    // tuners and the shot table use the same limits as the Hood class. Change the limits in Hood.kt.
+    val HOOD_MIN_POSITION = minOf(Hood.START_POSITION, Hood.END_POSITION)
+    val HOOD_MAX_POSITION = maxOf(Hood.START_POSITION, Hood.END_POSITION)
     // The hood's angle at those two positions, measured with a protractor (Shooter Tuner step 1).
     // Only used to log the hood angle for the shot model. Until you measure them (NaN = "not measured"),
     // the hood_deg column stays empty and the model can use hood_pos instead.
@@ -83,18 +84,30 @@ object RobotConstants {
     // ---------------- Turret ----------------
     // Turret angle 0 = shooter points straight forward (over the intake).
     // Positive angles turn the turret to the LEFT (counterclockwise seen from above).
-    // The CAD shows a small gear on a big ring gear (about 4 to 1), so the turret can probably turn
-    // only 30 to 45 degrees each way. Use the "Shooter Tuner" OpMode to measure these numbers.
-    const val TURRET_POSITION_AT_0_DEGREES = 0.5
-    const val TURRET_CALIBRATION_DEGREES = 30.0      // a second angle the turret can reach (measure it)
-    const val TURRET_POSITION_AT_CALIBRATION = 0.8   // the servo position at that angle
-    const val TURRET_MIN_DEGREES = -30.0             // furthest the turret may turn right
-    const val TURRET_MAX_DEGREES = 30.0              // furthest the turret may turn left
+    // Measured in Test TeleOp by eye: straight forward at 0.1, straight right at 0.35, straight back at 0.61.
+    // (The line through forward and back puts straight right at 0.355: within the 0.01 step.)
+    const val TURRET_POSITION_AT_0_DEGREES = 0.260     // shooter pointing straight forward
+    const val TURRET_POSITION_AT_CALIBRATION = 0.750  // shooter pointing straight BACK, reached by turning RIGHT
+    const val TURRET_CALIBRATION_DEGREES = -180.0
+    // One full turn is 1.02 of the servo range, so the servo cannot quite reach every direction: servo 0 points
+    // 35 degrees LEFT, servo 1 points 318 degrees RIGHT (= 42 degrees left). Between 35 and 42 degrees to the
+    // front-left the turret cannot point (TURN THE ROBOT). When the target crosses that gap, the turret must
+    // swing all the way around. It waits until the target is this far past
+    // the end, so it does not swing back and forth. While the target is inside this margin the turret waits at
+    // its end, up to this many degrees off. Bigger = fewer full swings, smaller = less aim error at the end.
+    const val TURRET_WRAP_MARGIN_DEGREES = 5.0
     // Both turret servos turn the same gear. If they fight (buzzing, and the turret does not move),
     // one of them turns the wrong way: flip this to true.
     const val TURRET_SERVO_2_REVERSED = false
-    // How fast the turret turns. Step 2 in ShooterTuner.kt shows how to measure it.
-    const val TURRET_DEGREES_PER_SECOND = 90.0
+    // How fast the servos really turn the turret (measure it: Shooter Tuner step 2). This does NOT slow the
+    // turret down: the servos always go full speed. It is only used to guess when the turret has got where
+    // we sent it (Turret.isSettled(), so the shooter waits before it says READY).
+    // Too high: READY comes before the turret gets there. Too low: READY comes late.
+    const val TURRET_DEGREES_PER_SECOND = 135.0
+    // Auto-aim points the turret from where the robot WILL be this many seconds from now (from its speed and
+    // turn rate), so the turret keeps up while the robot drives and turns instead of trailing behind.
+    // Turret trails behind when you turn the robot: make it bigger. Runs ahead or wobbles: smaller. 0 = off.
+    const val TURRET_LOOKAHEAD_SECONDS = 0.1
     // How far the turret's center of rotation is in front of the robot center (negative = behind it).
     const val TURRET_FORWARD_INCHES = -2.2
 
@@ -103,13 +116,13 @@ object RobotConstants {
     // These are starting guesses: fill in real values with the "Shooter Tuner" OpMode.
     // Keep the rows sorted from closest to farthest, and the hood values inside the hood limits.
     val SHOT_TABLE = listOf(
-        ShotSetting(24.0, 2800.0, 0.46),
-        ShotSetting(36.0, 3000.0, 0.47),
-        ShotSetting(48.0, 3200.0, 0.48),
-        ShotSetting(60.0, 3400.0, 0.50),
-        ShotSetting(72.0, 3650.0, 0.51),
-        ShotSetting(96.0, 4100.0, 0.53),
-        ShotSetting(120.0, 4600.0, 0.54),
+        ShotSetting(24.0, 800.0, 0.46),
+        ShotSetting(36.0, 1000.0, 0.47),
+        ShotSetting(48.0, 1200.0, 0.48),
+        ShotSetting(60.0, 1400.0, 0.50),
+        ShotSetting(72.0, 1700.0, 0.51),
+        ShotSetting(96.0, 2000.0, 0.53),
+        ShotSetting(120.0, 2500.0, 0.54),
     )
     const val MANUAL_DISTANCE_INCHES = 48.0   // teleop manual mode shoots as if the CELL were this far away
     // Autonomous: time spent feeding to shoot all 4 POLLEN. Time 4 shots on the robot and add 0.5 s,

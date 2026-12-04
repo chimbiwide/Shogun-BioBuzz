@@ -42,20 +42,21 @@ import kotlin.math.hypot
  *   right bumper ...... hold for slow mode
  *   right trigger ..... intake
  *   left trigger ...... un-jam (intake + transfer backwards; also drops an extra POLLEN or a NECTAR)
- *   cross ............. hold to turn and face the target CELL (the turret can only turn a little)
+ *   cross ............. hold to turn and face the target CELL (if the shooter says TURN THE ROBOT)
  *   left bumper ....... hold to turn toward the closest POLLEN (Limelight)
- *   OPTIONS + dpad down  robot is in the corner on your LEFT along your alliance wall: reset position there
+ *   OPTIONS + dpad down  robot is in the start corner (RED: on your RIGHT, BLUE: on your LEFT, at the bottom
+ *                       of the field map, back on your alliance wall): reset position there
  *   OPTIONS + SHARE ... robot is facing straight away from you: reset heading only
  *
  * OPERATOR (gamepad 2)
  *   triangle .......... flywheel on / off
  *   right trigger ..... hold to shoot (POLLEN only feed in while the shooter is READY)
- *   cross + right trigger  shoot before the flywheel is exactly at speed (never from the WRONG SIDE, except in manual mode)
+ *   cross + right trigger  shoot before the flywheel is exactly at speed
  *   left trigger ...... un-jam (intake + transfer backwards)
  *   dpad left/right ... the up CELL is the one on your left / right (press this every time the HIVE tips)
  *   dpad up/down ...... shots go farther / shorter
  *   bumpers ........... nudge the aim left / right
- *   square ............ manual mode on/off (turret straight ahead; you point the robot; NO wrong-side check)
+ *   square ............ manual mode on/off (turret straight ahead; you point the robot)
  *   circle / SHARE .... only when LOG_SHOTS_IN_TELEOP is on (practice): the shot just found (one short blip) went
  *                       IN / MISSED. Shoot one ball at a time: with two or more waiting, they are saved UNLABELED.
  *
@@ -146,9 +147,9 @@ abstract class BioBuzzTeleOp(private val alliance: Alliance) : OpMode() {
         if (positionCarriedOver) {
             telemetry.addLine("Start position: where the last OpMode left the robot (autonomous,")
             telemetry.addLine("or this teleop before a restart). If the robot was moved since then, put it in")
-            telemetry.addLine("the corner on your LEFT and press OPTIONS + dpad down right after START.")
+            telemetry.addLine("the corner on your ${Field.cornerSide(alliance)} and press OPTIONS + dpad down right after START.")
         } else {
-            telemetry.addLine("Start position: put the robot in the corner on your LEFT,")
+            telemetry.addLine("Start position: put the robot in the corner on your ${Field.cornerSide(alliance)},")
             telemetry.addLine("back on your alliance wall, before pressing START.")
         }
         telemetry.addData("Will aim at", "${cellName(hive.upCell)} CELL (if the HIVE tipped, press dpad after START)")
@@ -230,7 +231,7 @@ abstract class BioBuzzTeleOp(private val alliance: Alliance) : OpMode() {
         if (manualMode) {
             shooter.aimStraight(RobotConstants.MANUAL_DISTANCE_INCHES)
         } else {
-            shooter.aimAt(pose, aimPoint, target)
+            shooter.aimAt(pose, aimPoint)
         }
         intakeAndShoot()
 
@@ -282,8 +283,10 @@ abstract class BioBuzzTeleOp(private val alliance: Alliance) : OpMode() {
         var turn = -gamepad1.right_stick_x.toDouble()
 
         if (gamepad1.cross) {
-            // Turn so the robot faces the target CELL. Positive turn = counterclockwise (left).
-            val wantedHeading = Field.headingTo(pose, hive.target())
+            // Turn so the target CELL is in the middle of the turret's range: turret.middleDegrees from the
+            // robot's front (servo 0.5). Positive turn = counterclockwise (left).
+            val middle = Math.toRadians(shooter.turret.middleDegrees)
+            val wantedHeading = Field.headingTo(pose, hive.target()) - middle
             val headingError = Angle.normalizeSigned(wantedHeading - pose.heading())
             turn = (headingError * RobotConstants.AIM_TURN_GAIN).coerceIn(-1.0, 1.0)
         } else if (gamepad1.left_bumper) {
@@ -380,9 +383,9 @@ abstract class BioBuzzTeleOp(private val alliance: Alliance) : OpMode() {
     /** One chain of if / else if, so each motor gets exactly one command per loop. */
     private fun intakeAndShoot() {
         // POLLEN only go into the flywheel while the shooter is ready.
-        // Holding cross skips the wait for full speed, but never shoots from the wrong side (in auto-aim mode),
-        // past the turret's limits, or with the flywheel off. In manual mode the operator checks the side.
-        val canForce = gamepad2.cross && shooter.isOn && shooter.onOpenSide && !shooter.targetOutOfReach()
+        // Holding cross skips the wait for full speed, but never shoots past the turret's limits or with the
+        // flywheel off. The robot does not check which side of the CELL it is on: the drivers do.
+        val canForce = gamepad2.cross && shooter.isOn && !shooter.targetOutOfReach()
         val ready = shooter.isReady()
         val shooting = gamepad2.right_trigger_pressed && (ready || canForce)
         feeding = false

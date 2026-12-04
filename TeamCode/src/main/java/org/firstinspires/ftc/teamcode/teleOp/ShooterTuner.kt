@@ -25,7 +25,7 @@ import kotlin.math.hypot
  *
  * GAMEPAD 1
  *   left stick / right stick X ... drive (robot-centric)
- *   OPTIONS ...................... robot is in the RED corner: back on the red wall, left side on the far wall.
+ *   OPTIONS ...................... robot is in the RED corner: back on the red wall, right side on the audience wall.
  *                                  Press to reset the position there. (The OpMode also starts there.)
  *   triangle ..................... switch the target CELL (audience side / far side)
  *   cross ........................ turret: manual servo position  <->  auto-aim using the calibration
@@ -48,15 +48,16 @@ import kotlin.math.hypot
  *  1. Hood: move it slowly to each end until it stops. Set HOOD_MIN/MAX_POSITION a little inside those.
  *     Then put the hood at HOOD_MIN_POSITION and at HOOD_MAX_POSITION and measure its angle each time
  *     (a protractor or a phone level app): HOOD_DEGREES_AT_MIN/MAX_POSITION. The shot logger uses them.
- *  2. Turret: with the manual turret, point the shooter straight forward and copy "Turret servo" into
- *     TURRET_POSITION_AT_0_DEGREES. Turn it to the LEFT by an angle you can measure (for example 30 degrees
- *     with a protractor): put that angle in TURRET_CALIBRATION_DEGREES and the servo number in
- *     TURRET_POSITION_AT_CALIBRATION. Write down how far it can safely turn each way (TURRET_MIN/MAX_DEGREES).
+ *  2. Turret (it turns all the way around): with the manual turret, find the servo position where the
+ *     shooter points straight forward ("Turret servo"): TURRET_POSITION_AT_0_DEGREES. Then make the servo
+ *     position bigger until the shooter points straight BACK: TURRET_POSITION_AT_CALIBRATION. Set
+ *     TURRET_CALIBRATION_DEGREES to -180 if it turned to the RIGHT on the way (clockwise seen from above), 180 if LEFT.
  *     Re-deploy, press cross for auto-aim, and drive around: the shooter should keep pointing at the CELL.
- *     Turret speed: press OPTIONS (the robot now thinks it is in the start corner, where both CELLS are far
- *     to its right). Turn the manual turret all the way to its LEFT limit, then press cross: auto-aim swings
- *     it to its RIGHT limit. Time the swing (a slow-motion phone video helps), then
- *     TURRET_DEGREES_PER_SECOND = (TURRET_MAX_DEGREES - TURRET_MIN_DEGREES) / seconds.
+ *     Turret speed: TURRET_DEGREES_PER_SECOND is how fast the servos really turn the turret (the code does not
+ *     slow it down, it only uses this number to guess when the turret has arrived). Press OPTIONS (the robot
+ *     now thinks it is in the start corner) and put the manual turret straight forward. Press cross: auto-aim
+ *     sends the turret to the CELL in one jump. Time the swing with a slow-motion phone video, then
+ *     TURRET_DEGREES_PER_SECOND = (how far it turned, the "Turret angle" line) / seconds.
  *  3. Transfer: hold gamepad 2 cross. The transfer must move POLLEN UP toward the flywheel. If it moves them
  *     down, swap the signs of TRANSFER_FEED_POWER and TRANSFER_REVERSE_POWER.
  *  4. Shot table: press triangle until "Target CELL" is the CELL that is up. Park in front of its opening,

@@ -46,7 +46,7 @@ import kotlin.math.hypot
  *   right bumper ...... hold for slow mode                       right trigger ... intake
  *   left trigger ...... un-jam                                   cross ........... hold to face the target CELL
  *   triangle .......... switch the target CELL (press it when the HIVE tips)
- *   OPTIONS + dpad down  robot is in the RED corner, back on the red wall, left side on the far wall: reset there
+ *   OPTIONS + dpad down  robot is in the RED corner, back on the red wall, right side on the audience wall: reset there
  *
  * OPERATOR (gamepad 2)
  *   triangle .......... flywheel on / off
@@ -120,7 +120,7 @@ class ShotCollector : OpMode() {
 
     override fun init_loop() {
         webcam?.applyCameraSettings()   // short exposure, once the camera is streaming
-        telemetry.addLine("Put the robot in the RED corner: back on the red wall, left side on the far wall.")
+        telemetry.addLine("Put the robot in the RED corner: back on the red wall, right side on the audience wall.")
         telemetry.addLine("Load ONE POLLEN at a time. Spotter at the wall the CELL opening faces.")
         telemetry.addData("Webcam", webcam?.status() ?: "not used (USE_WEBCAM = false)")
         telemetry.update()
@@ -171,7 +171,7 @@ class ShotCollector : OpMode() {
         // Aim a little against our motion (lead), because the ball keeps the robot's speed.
         val target = Field.openingPosition(Alliance.RED, targetCell)
         val aimPoint = ShotFeatures.leadPoint(target, pose, velocity, RobotConstants.BALL_FLIGHT_SECONDS)
-        shooter.aimAt(pose, aimPoint, target)
+        shooter.aimAt(pose, aimPoint)
 
         val feeding = intakeAndShoot()
 

@@ -219,8 +219,8 @@ abstract class SimpleAuto(private val alliance: Alliance) : LinearOpMode() {
             updateRobot()
         }
 
-        // Never shoot at the back of a CELL or past the turret's limits: those shots cannot go in.
-        if (!shooter.onOpenSide || shooter.targetOutOfReach()) {
+        // Never shoot past the turret's limits: those shots cannot go in.
+        if (shooter.targetOutOfReach()) {
             step = "cannot shoot from here"
             shooter.isOn = false
             return

@@ -6,6 +6,7 @@ import com.pedropathing.math.Pose
 import com.qualcomm.hardware.lynx.LynxModule
 import com.qualcomm.robotcore.eventloop.opmode.OpMode
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp
+import org.firstinspires.ftc.teamcode.RobotConstants
 import org.firstinspires.ftc.teamcode.pedro.Constants
 import org.firstinspires.ftc.teamcode.tools.Intake
 import org.firstinspires.ftc.teamcode.tools.Shooter
@@ -18,8 +19,8 @@ class testTele : OpMode() {
     private lateinit var intake: Intake
     private lateinit var transfer: Transfer
     private lateinit var shooter: Shooter
-    private var rpm: Double = 500.0
-    private var turretPos = 0.0
+    private var rpm: Double = 0.0
+    private var turretPos = RobotConstants.TURRET_POSITION_AT_0_DEGREES   // start pointing straight forward
     private var hoodPos = 0.9
 
     override fun init() {
@@ -59,10 +60,10 @@ class testTele : OpMode() {
 
     private fun aim() {
         if (gamepad1.right_bumper) {
-            turretPos += 0.03
+            turretPos += 0.01
         }
         else if (gamepad1.left_bumper) {
-            turretPos -= 0.03
+            turretPos -= 0.01
         }
         turretPos = turretPos.coerceIn(0.0,1.0)
         shooter.turret.setServoPosition(turretPos)
@@ -109,7 +110,7 @@ class testTele : OpMode() {
 
     private fun drive(follower: Follower) {
         val forward = -gamepad1.left_stick_y.toDouble()
-        val lateral = gamepad1.left_stick_x.toDouble()
+        val lateral = -gamepad1.left_stick_x.toDouble()
         val yaw = -gamepad1.right_stick_x.toDouble()
         follower.manual(forward, lateral, yaw)
     }
@@ -131,7 +132,8 @@ class testTele : OpMode() {
                 Math.toDegrees(pose.heading())
             )
         )
-        telemetry.addData("Turret Pos", turretPos)
+        // What the code thinks this servo position points at (0 = forward, -90 = right, -180 = back, -270 = left).
+        telemetry.addData("Turret Pos", "%.3f  = %.0f deg (code)".format(turretPos, shooter.turret.positionToAngle(turretPos)))
         telemetry.update()
     }
 }

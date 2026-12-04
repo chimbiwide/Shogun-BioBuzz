@@ -35,14 +35,17 @@ object Field {
 
     // The HIVE frame is in the middle of the field. Each HIVE swings on a pivot 43.95 inches above the floor,
     // tilting 30 degrees one way or the other.
-    const val RED_HIVE_X = 59.25     // the two HIVES are 25.5 inches apart
-    const val BLUE_HIVE_X = 84.75
-    const val HIVE_Y = 72.0
+    // Measured in the field CAD (Onshape Measure tool, from the corner hinge rivets in the bottom corners):
+    //  - the middle of each HIVE's CELLS (the rail along the roof peak) is 58.75 in from that alliance's wall,
+    //  - the pivot is 70.9 in from the bottom wall. (The CAD field is a little under 144 in across.)
+    // Each alliance only aims from its own start corner, so BLUE's HIVE is written from the BLUE wall (x = SIZE).
+    const val RED_HIVE_X = 58.75
+    const val BLUE_HIVE_X = SIZE - 58.75
+    const val HIVE_Y = 70.9
     // A CELL's opening is at its OUTER end (the end away from the pivot), about this far from the pivot.
     // The opening faces the wall that CELL points at. Aim here, and tune the shot table to this point.
+    // (The CAD puts the middle of an up CELL's opening about 16 to 17 in from the pivot.)
     const val OPENING_OFFSET = 16.5
-    // You can only shoot into a CELL from in front of its opening: at least this far past it.
-    const val OPEN_SIDE_MARGIN = 15.0
 
     // Each CELL has a row of 4 AprilTags on its bottom, facing down toward the floor (manual section 9.9).
     // The middle of that row is at these heights and distances from the pivot (along y):
@@ -75,18 +78,6 @@ object Field {
         val x = if (alliance == Alliance.RED) RED_HIVE_X else BLUE_HIVE_X
         val y = if (cell == HiveCell.AUDIENCE_SIDE) HIVE_Y - OPENING_OFFSET else HIVE_Y + OPENING_OFFSET
         return Pose(x, y, 0.0)
-    }
-
-    /**
-     * True if the robot is in front of a CELL's opening, so a shot can go in.
-     * An AUDIENCE_SIDE cell opens toward the audience, so the robot must be between it and the audience
-     * wall. A FAR_SIDE cell opens toward the far wall. Behind a CELL you would only hit its back.
-     */
-    fun canShootFrom(robotPose: Pose, opening: Pose): Boolean {
-        if (opening.y() < HIVE_Y) {
-            return robotPose.y() < opening.y() - OPEN_SIDE_MARGIN
-        }
-        return robotPose.y() > opening.y() + OPEN_SIDE_MARGIN
     }
 
     /** At the start of a match, the CELL that points at a FLOWER is tilted down, so the other one is up. */
@@ -125,17 +116,23 @@ object Field {
     }
 
     /**
-     * A spot that is easy to find by feel: the corner on the drivers' LEFT along their own alliance wall.
-     * The robot faces into the field, with its back on the alliance wall and its left side on the other wall.
-     * Drive the robot into this corner and reset the position to fix odometry drift.
+     * The teleop start spot, also used to reset odometry: the BOTTOM corner (y = 0) on our own alliance wall.
+     *   RED:  bottom-left,  where the red wall meets the bottom wall. On the drivers' RIGHT.
+     *   BLUE: bottom-right, where the blue wall meets the bottom wall. On the drivers' LEFT.
+     * The robot faces into the field with its back on the alliance wall and one side on the bottom wall
+     * (RED: its right side, BLUE: its left side).
      */
     fun cornerPose(alliance: Alliance): Pose {
-        val redCorner = pose(
-            RobotConstants.CENTER_TO_BACK_INCHES,
-            SIZE - RobotConstants.CENTER_TO_SIDE_INCHES,
-            0.0
-        )
-        return forAlliance(redCorner, alliance)
+        if (alliance == Alliance.RED) {
+            return pose(RobotConstants.CENTER_TO_BACK_INCHES, RobotConstants.CENTER_TO_SIDE_INCHES, 0.0)
+        }
+        return pose(SIZE - RobotConstants.CENTER_TO_BACK_INCHES, RobotConstants.CENTER_TO_SIDE_INCHES, 180.0)
+    }
+
+    /** Where the start corner is, in the drivers' words: "RIGHT" for RED, "LEFT" for BLUE. */
+    fun cornerSide(alliance: Alliance): String {
+        if (alliance == Alliance.RED) return "RIGHT"
+        return "LEFT"
     }
 
     /** Straight-line distance between two points on the field. */

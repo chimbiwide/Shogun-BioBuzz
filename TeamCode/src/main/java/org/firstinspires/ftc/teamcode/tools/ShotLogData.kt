@@ -54,7 +54,6 @@ object ShotLogData {
             targetY = target.y(),
             features = ShotFeatures.compute(pose, velocity, target, cell),
             turretCommandDegrees = shooter.turret.angleDegrees,
-            turretEstimateDegrees = shooter.turret.estimatedAngleDegrees,
             turretSettled = shooter.turret.isSettled(),
             leadDegrees = leadDegrees,
             flightSeconds = flightSeconds,

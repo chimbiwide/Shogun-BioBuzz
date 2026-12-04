@@ -33,7 +33,6 @@ class ShotLogger(folder: File, opModeName: String, private val labelTimeoutSecon
         val targetX: Double, val targetY: Double,   // the CELL opening
         val features: ShotFeatures,
         val turretCommandDegrees: Double,
-        val turretEstimateDegrees: Double,
         val turretSettled: Boolean,
         val leadDegrees: Double,             // how far the aim is moved off the target for shooting on the move
         val flightSeconds: Double,           // flight time used for that (0 = no lead)
@@ -218,7 +217,7 @@ class ShotLogger(folder: File, opModeName: String, private val labelTimeoutSecon
                 runName, opMode, RobotConstants.SHOOTER_CONFIG_TAG, shot.number, d.seconds, d.alliance, d.cell, d.mode,
                 f.distanceInches, f.towardSpeed, f.leftSpeed, f.turnDegreesPerSecond, f.offAxisDegrees,
                 d.x, d.y, d.headingDegrees, d.vx, d.vy, shot.acceleration, d.targetX, d.targetY,
-                d.turretCommandDegrees, d.turretEstimateDegrees, d.turretSettled, d.leadDegrees, d.flightSeconds,
+                d.turretCommandDegrees, d.turretSettled, d.leadDegrees, d.flightSeconds,
                 d.aimDistanceInches, d.distanceTrimInches, d.turretTrimDegrees, d.manualMode,
                 d.tableRpm, d.tableHood, d.rpmOffset, d.hoodOffset, d.targetRpm, shot.launchRpm,
                 shot.launchRpm - d.targetRpm, d.hoodPosition, d.hoodDegrees, shot.hoodMoved, shot.dipRpm,
@@ -264,7 +263,7 @@ class ShotLogger(folder: File, opModeName: String, private val labelTimeoutSecon
             "run", "opmode", "config", "shot", "t_s", "alliance", "cell", "mode",
             "distance_in", "v_toward_in_s", "v_left_in_s", "turn_deg_s", "off_axis_deg",
             "x_in", "y_in", "heading_deg", "vx_in_s", "vy_in_s", "accel_in_s2", "target_x_in", "target_y_in",
-            "turret_cmd_deg", "turret_est_deg", "turret_settled", "lead_deg", "flight_s",
+            "turret_cmd_deg", "turret_settled", "lead_deg", "flight_s",
             "aim_distance_in", "distance_trim_in", "turret_trim_deg", "manual_mode",
             "table_rpm", "table_hood", "rpm_offset", "hood_offset", "target_rpm", "launch_rpm",
             "rpm_error", "hood_pos", "hood_deg", "hood_moved", "dip_rpm",
