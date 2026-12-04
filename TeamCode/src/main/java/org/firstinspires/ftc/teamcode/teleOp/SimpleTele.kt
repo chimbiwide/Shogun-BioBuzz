@@ -16,6 +16,7 @@ import org.firstinspires.ftc.teamcode.game.HiveCell
 import org.firstinspires.ftc.teamcode.game.HiveTracker
 import org.firstinspires.ftc.teamcode.game.ShotFeatures
 import org.firstinspires.ftc.teamcode.pedro.Constants
+import org.firstinspires.ftc.teamcode.tools.Hood
 import org.firstinspires.ftc.teamcode.tools.Intake
 import org.firstinspires.ftc.teamcode.tools.Shooter
 import org.firstinspires.ftc.teamcode.tools.Transfer
@@ -35,17 +36,17 @@ import kotlin.math.abs
  *   right trigger ..... intake
  *   OPTIONS + dpad down  robot is in the start corner (see below): reset position there
  *   OPTIONS + SHARE ... robot is facing straight away from you: reset heading only
+ *   dpad up / down .... flywheel RPM +/- 100
  *
  * SHOOTING (gamepad 1 OR gamepad 2, both work)
  *   triangle .......... flywheel on / off
- *   cross ............. hold to shoot. AUTO aim: POLLEN only feed in while the shooter is READY.
- *                       MANUAL aim: POLLEN feed in right away.
+ *   cross ............. hold to shoot (feeds immediately in both AUTO and MANUAL aim)
  *   dpad left / right . the up CELL is the one on your left / right (press this every time the HIVE tips)
- *   dpad up / down .... shots go farther / shorter
- *   square ............ AUTO aim <-> MANUAL aim (turret straight ahead, fixed distance).
+ *   square ............ AUTO aim <-> MANUAL aim (turret straight ahead).
  *                       Use MANUAL if odometry is lost and you cannot reset it.
  *   left trigger ...... un-jam (intake + transfer backwards)
  * GAMEPAD 2 only
+ *   dpad up / down .... hood position +/- 0.1
  *   bumpers ........... nudge the aim left / right
  *
  * Before START: put the robot in the start corner, back on your alliance wall: the corner at the BOTTOM of
@@ -69,6 +70,8 @@ abstract class SimpleTele(private val alliance: Alliance) : OpMode() {
     private var flywheelStoppedAtEnd = false
 
     private var manualAim = false
+    private var manualRpm = 1200.0
+    private var manualHood = Hood.START_POSITION
     private var driverDpadDown = false   // gamepad 1 dpad down was pressed this loop (see drive())
 
     // RED drivers look toward +x, BLUE drivers look the other way (180 degrees).
@@ -116,7 +119,6 @@ abstract class SimpleTele(private val alliance: Alliance) : OpMode() {
         for (hub in hubs) {
             hub.clearBulkCache()
         }
-        aimHood()
         loopMs = loopTimer.milliseconds()
         loopTimer.reset()
         follower.update()
@@ -132,7 +134,11 @@ abstract class SimpleTele(private val alliance: Alliance) : OpMode() {
             flywheelStoppedAtEnd = true
         }
 
-        // AUTO: point the turret at the up CELL's opening, and pick the flywheel speed and hood for the distance.
+        // Use the manually set RPM and hood in both AUTO and MANUAL aim.
+        shooter.rpmOverride = manualRpm
+        shooter.hoodOverride = manualHood
+
+        // AUTO: point the turret at the up CELL's opening. MANUAL: point the turret straight ahead.
         if (manualAim) {
             shooter.aimStraight(RobotConstants.MANUAL_DISTANCE_INCHES)
         } else {
@@ -225,13 +231,21 @@ abstract class SimpleTele(private val alliance: Alliance) : OpMode() {
             hive.upCell = cellOnLeft.other()
         }
 
-        // Shoot farther / shorter. (On gamepad 1, OPTIONS + dpad down is the position reset instead.)
-        if (gamepad1.dpadUpWasPressed() || gamepad2.dpadUpWasPressed()) {
-            shooter.distanceTrimInches += 2.0
+        // Gamepad 1 dpad up / down: manually set flywheel RPM (+/- 100).
+        // (OPTIONS + dpad down is the corner position reset instead.)
+        if (gamepad1.dpadUpWasPressed() && !gamepad1.options) {
+            manualRpm = (manualRpm + 100.0).coerceIn(0.0, RobotConstants.SET_MAX_RPM)
         }
-        val driverShorter = driverDpadDown && !gamepad1.options
-        if (driverShorter || gamepad2.dpadDownWasPressed()) {
-            shooter.distanceTrimInches -= 2.0
+        if (driverDpadDown && !gamepad1.options) {
+            manualRpm = (manualRpm - 100.0).coerceIn(0.0, RobotConstants.SET_MAX_RPM)
+        }
+
+        // Gamepad 2 dpad up / down: manually set hood position (+/- 0.1).
+        if (gamepad2.dpadUpWasPressed()) {
+            manualHood = (manualHood + 0.1).coerceIn(RobotConstants.HOOD_MIN_POSITION, RobotConstants.HOOD_MAX_POSITION)
+        }
+        if (gamepad2.dpadDownWasPressed()) {
+            manualHood = (manualHood - 0.1).coerceIn(RobotConstants.HOOD_MIN_POSITION, RobotConstants.HOOD_MAX_POSITION)
         }
 
         // Nudge the aim (positive = more to the left).
@@ -247,13 +261,11 @@ abstract class SimpleTele(private val alliance: Alliance) : OpMode() {
     private fun intakeAndShoot() {
         val unJam = gamepad1.left_trigger_pressed || gamepad2.left_trigger_pressed
         val wantsToShoot = gamepad1.cross || gamepad2.cross
-        // AUTO aim: wait until the turret points at the CELL, we are on its open side and the flywheel is at speed.
-        val canShoot = manualAim
 
         if (unJam) {
             intake.eject()
             transfer.reverse()
-        } else if (wantsToShoot && canShoot) {
+        } else if (wantsToShoot) {
             intake.intake()
             transfer.feed()
         } else if (gamepad1.right_trigger_pressed) {
@@ -271,20 +283,14 @@ abstract class SimpleTele(private val alliance: Alliance) : OpMode() {
         return "RIGHT"
     }
 
-    private fun aimHood() {
-        var hoodPos: Double  = shooter.hood.position
-        if(gamepad2.dpadUpWasPressed()){
-            hoodPos+=0.1
-        }
-        else if(gamepad2.dpadDownWasPressed()){
-            hoodPos-=0.1
-        }
-        shooter.hood.setPosition(hoodPos)
-    }
-
     private fun showTelemetry(pose: Pose) {
         // Most important first.
-        telemetry.addData("Shooter", shooter.status())
+        val shooterStatus = when {
+            !shooter.isOn -> "FLYWHEEL OFF"
+            !manualAim && shooter.targetOutOfReach() -> "TURN THE ROBOT: the turret cannot reach"
+            else -> "ON"
+        }
+        telemetry.addData("Shooter", shooterStatus)
         telemetry.addData("Target", "${cellName(hive.upCell)} CELL")
         // Where odometry says the CELL is, seen from the robot. Check it by eye: if this is wrong, the problem is
         // odometry (or where the robot started), not the turret.
@@ -297,16 +303,16 @@ abstract class SimpleTele(private val alliance: Alliance) : OpMode() {
         )
         telemetry.addData(
             "Aim",
-            "%s  distance %.0f in (trim %+.0f), turret %.0f deg (wants %.0f, trim %+.0f)".format(
+            "%s  distance %.0f in, turret %.0f deg (wants %.0f, trim %+.0f)".format(
                 if (manualAim) "MANUAL" else "AUTO",
-                shooter.distance, shooter.distanceTrimInches,
+                shooter.distance,
                 shooter.turret.angleDegrees, shooter.wantedTurretAngle, shooter.turretTrimDegrees
             )
         )
         telemetry.addData(
             "Flywheel",
-            "%.0f / %.0f rpm, hood %.2f".format(
-                shooter.flywheel.currentRpm(), shooter.flywheel.targetRpm, shooter.hood.position
+            "%.0f / %.0f rpm (%s), hood %.2f".format(
+                shooter.flywheel.currentRpm(), manualRpm, if (shooter.isOn) "ON" else "OFF", manualHood
             )
         )
         telemetry.addData(

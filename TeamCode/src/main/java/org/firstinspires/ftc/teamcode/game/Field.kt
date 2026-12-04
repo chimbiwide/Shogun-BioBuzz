@@ -33,12 +33,6 @@ enum class HiveCell {
 object Field {
     const val SIZE = 144.0
 
-    // The HIVE frame is in the middle of the field. Each HIVE swings on a pivot 43.95 inches above the floor,
-    // tilting 30 degrees one way or the other.
-    // Measured in the field CAD (Onshape Measure tool, from the corner hinge rivets in the bottom corners):
-    //  - the middle of each HIVE's CELLS (the rail along the roof peak) is 58.75 in from that alliance's wall,
-    //  - the pivot is 70.9 in from the bottom wall. (The CAD field is a little under 144 in across.)
-    // Each alliance only aims from its own start corner, so BLUE's HIVE is written from the BLUE wall (x = SIZE).
     const val RED_HIVE_X = 58.75
     const val BLUE_HIVE_X = SIZE - 58.75
     const val HIVE_Y = 70.9
