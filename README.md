@@ -10,17 +10,68 @@ with Kotlin enabled
 
 ---
 
-Configurations:
+Controls:
 
-Control Hub
-Front Right - 3
-Back Right - 2
-Servo hood - 0
-Flywheel - 0
+**Gamepad1**:
+    - joysticks: drive
+    - left trigger: outtake
+    - square: turn on flywheel
+    - cross: shoot,like actually shoot
+    - circle: intake (toggle)
+    - triangle: flower servo
+    - dpad up: manually increase flywheel speed
+    - dpad down: manually decrease flywheel speed
+    
 
-Expansion hub
-Transfer - 0
-Intake - 1
-Front Left - 2
-back Left - 3
-Pin point I2C - 0
+**Gamepad2**:
+    - Option: reset robot position
+    - dpad up: increase hood angle
+    - dpad down: decrease hood angle
+    - dpad left: aim for LEFT hive
+    - dpad right: aim for RIGHT hive
+    - shoulder right: turret turns right
+    - shoudler left:  turret turns left
+    - square: turn on flywheel
+    - cross: shoot
+    - triangle: flower servo
+    - circle: toggle between auto and manual aim (will rumble)
+
+---
+
+Shot Collector Controls:
+
+**Gamepad1**:
+    - joysticks: drive
+    - shoulder right: slow mode (hold)
+    - shoulder left: center turret range (hold)
+    - left trigger: outtake
+    - square: turn on flywheel
+    - cross: shoot 4-ball burst (snapshots data)
+    - circle: intake (toggle)
+    - dpad up: manually increase flywheel speed (+50)
+    - dpad down: manually decrease flywheel speed (-50)
+    - dpad left: aim for LEFT hive
+    - dpad right: aim for RIGHT hive
+
+**Gamepad2**:
+    - Option: reset robot position
+    - left trigger: outtake
+    - left stick up/down: increase / decrease flywheel speed (+/- 50)
+    - right stick up/down: increase / decrease hood angle (+/- 0.01)
+    - shoulder right: turret turns right (hold)
+    - shoulder left: turret turns left (hold)
+    - square: turn on flywheel
+    - cross: shoot 4-ball burst (snapshots data)
+    - dpad down: log 0/4 made
+    - dpad left: log 1/4 made
+    - dpad up: log 2/4 made
+    - dpad right: log 3/4 made
+    - triangle: log 4/4 made
+    - circle: discard pending burst (do not log)
+
+
+Positions:
+
+RED: Left Cell (59.1, 90.9) Right Cell (58.2, 52.4)
+
+Blue: Right cell (84.8, 94.2) Left Cell (84.5, 52.5)

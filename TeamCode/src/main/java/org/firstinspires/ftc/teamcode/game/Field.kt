@@ -33,15 +33,20 @@ enum class HiveCell {
 object Field {
     const val SIZE = 144.0
 
-    // Measured on the robot from SimpleTeleRed (audience-side up CELL opening at x = 51.6, y = 59.2).
-    // Each alliance only aims from its own start corner, so BLUE's HIVE is written from the BLUE wall (x = SIZE).
-    const val RED_HIVE_X = 51.6
-    const val BLUE_HIVE_X = SIZE - RED_HIVE_X
-    const val HIVE_Y = 70.9
-    // A CELL's opening is at its OUTER end (the end away from the pivot), about this far from the pivot.
-    // The opening faces the wall that CELL points at. Aim here, and tune the shot table to this point.
-    // 70.9 - 11.7 = 59.2 (measured audience-side opening y).
-    const val OPENING_OFFSET = 11.7
+    // Measured directly using Qual TeleOp Red & Qual TeleOp Blue from each alliance's LEFT corner:
+    //  - RED Left Cell  (FAR_SIDE):      (59.1, 90.9)
+    //  - RED Right Cell (AUDIENCE_SIDE): (58.2, 52.4)
+    //  - BLUE Right Cell (FAR_SIDE):     (84.8, 94.2)
+    //  - BLUE Left Cell  (AUDIENCE_SIDE):(84.5, 52.5)
+    val RED_FAR_OPENING = Pose(59.1, 90.9, 0.0)
+    val RED_AUDIENCE_OPENING = Pose(58.2, 52.4, 0.0)
+    val BLUE_FAR_OPENING = Pose(84.8, 94.2, 0.0)
+    val BLUE_AUDIENCE_OPENING = Pose(84.5, 52.5, 0.0)
+
+    const val RED_HIVE_X = 58.65
+    const val BLUE_HIVE_X = 84.65
+    const val HIVE_Y = 72.5
+    const val OPENING_OFFSET = 20.0
 
     // Each CELL has a row of 4 AprilTags on its bottom, facing down toward the floor (manual section 9.9).
     // The middle of that row is at these heights and distances from the pivot (along y):
@@ -71,9 +76,11 @@ object Field {
 
     /** Where the opening of a CELL is on the field (seen from above). This is what we aim at. */
     fun openingPosition(alliance: Alliance, cell: HiveCell): Pose {
-        val x = if (alliance == Alliance.RED) RED_HIVE_X else BLUE_HIVE_X
-        val y = if (cell == HiveCell.AUDIENCE_SIDE) HIVE_Y - OPENING_OFFSET else HIVE_Y + OPENING_OFFSET
-        return Pose(x, y, 0.0)
+        return if (alliance == Alliance.RED) {
+            if (cell == HiveCell.AUDIENCE_SIDE) RED_AUDIENCE_OPENING else RED_FAR_OPENING
+        } else {
+            if (cell == HiveCell.AUDIENCE_SIDE) BLUE_AUDIENCE_OPENING else BLUE_FAR_OPENING
+        }
     }
 
     /** At the start of a match, the CELL that points at a FLOWER is tilted down, so the other one is up. */
@@ -112,22 +119,21 @@ object Field {
     }
 
     /**
-     * The teleop start spot, also used to reset odometry: the BOTTOM corner (y = 0) on our own alliance wall.
-     *   RED:  bottom-left,  where the red wall meets the bottom wall. On the drivers' RIGHT.
-     *   BLUE: bottom-right, where the blue wall meets the bottom wall. On the drivers' LEFT.
-     * The robot faces into the field with its back on the alliance wall and one side on the bottom wall
-     * (RED: its right side, BLUE: its left side).
+     * The teleop start spot, also used to reset odometry: the corner on the drivers' LEFT along their alliance wall.
+     *   RED:  top-left,     back on the RED wall,  left side on the FAR wall,      facing 0 deg (BLUE wall).
+     *   BLUE: bottom-right, back on the BLUE wall, left side on the AUDIENCE wall, facing 180 deg (RED wall).
      */
     fun cornerPose(alliance: Alliance): Pose {
-        if (alliance == Alliance.RED) {
-            return pose(RobotConstants.CENTER_TO_BACK_INCHES, RobotConstants.CENTER_TO_SIDE_INCHES, 0.0)
-        }
-        return pose(SIZE - RobotConstants.CENTER_TO_BACK_INCHES, RobotConstants.CENTER_TO_SIDE_INCHES, 180.0)
+        val redCorner = pose(
+            RobotConstants.CENTER_TO_BACK_INCHES,
+            SIZE - RobotConstants.CENTER_TO_SIDE_INCHES,
+            0.0
+        )
+        return forAlliance(redCorner, alliance)
     }
 
-    /** Where the start corner is, in the drivers' words: "RIGHT" for RED, "LEFT" for BLUE. */
+    /** Where the start corner is, in the drivers' words: "LEFT" for both alliances. */
     fun cornerSide(alliance: Alliance): String {
-        if (alliance == Alliance.RED) return "RIGHT"
         return "LEFT"
     }
 

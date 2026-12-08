@@ -7,194 +7,143 @@ import com.pedropathing.follower.ManualDrive
 import com.pedropathing.math.Pose
 import com.pedropathing.math.Velocity
 import com.pedropathing.utils.Angle
-import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver
 import com.qualcomm.hardware.lynx.LynxModule
 import com.qualcomm.robotcore.eventloop.opmode.OpMode
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp
 import com.qualcomm.robotcore.util.ElapsedTime
-import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit
 import org.firstinspires.ftc.robotcore.internal.system.AppUtil
 import org.firstinspires.ftc.teamcode.RobotConstants
 import org.firstinspires.ftc.teamcode.game.Alliance
 import org.firstinspires.ftc.teamcode.game.Field
 import org.firstinspires.ftc.teamcode.game.HiveCell
-import org.firstinspires.ftc.teamcode.game.Relocalizer
 import org.firstinspires.ftc.teamcode.game.ShotFeatures
-import org.firstinspires.ftc.teamcode.logging.ShotLogger
+import org.firstinspires.ftc.teamcode.logging.CsvFile
 import org.firstinspires.ftc.teamcode.pedro.Constants
 import org.firstinspires.ftc.teamcode.tools.Battery
+import org.firstinspires.ftc.teamcode.tools.Hood
 import org.firstinspires.ftc.teamcode.tools.Intake
 import org.firstinspires.ftc.teamcode.tools.Shooter
-import org.firstinspires.ftc.teamcode.tools.ShotLogData
 import org.firstinspires.ftc.teamcode.tools.Transfer
-import org.firstinspires.ftc.teamcode.tools.Webcam
-import kotlin.math.hypot
+import java.io.File
 
 /*
- * Shot Collector: collects shot data to train the shot model. Uses the RED half of the field.
- * BIOBUZZ_GUIDE.md, section 10, explains how to run a data collection session.
+ * Simplified Shot Collector for stationary 4-ball groups (RED half of the field).
+ * Controls match QualTele as closely as possible.
  *
- * Load ONE POLLEN at a time. Shoot it, watch where it goes, press its label, then load the next one.
- * A spotter stands at the wall the CELL's opening faces and tells the operator what happened.
- * While the robot moves it aims a little against its motion ("lead", BALL_FLIGHT_SECONDS), because the
- * ball keeps the robot's speed.
- * Gamepad 2 buzzes: one long buzz = READY to shoot. One short blip = a shot was found: label it.
- * Two short blips = the robot saw NO shot from that feed, so no row was made: do not label it, shoot again.
+ * Workflow:
+ *   1. Drive to a spot and stop. Dial in RPM and hood.
+ *   2. Hold cross (gamepad 1 OR gamepad 2) to shoot all 4 POLLEN.
+ *      Feeds immediately and snapshots distance, RPM and hood when feeding starts.
+ *   3. Press ONE score button on gamepad 2 for how many of the 4 went in (0..4):
+ *        dpad down = 0/4   dpad left = 1/4   dpad up = 2/4   dpad right = 3/4   triangle = 4/4
+ *      Press another score button before the next burst to fix a misclick, or circle to discard.
  *
- * DRIVER (gamepad 1)
- *   left stick ........ drive (field-centric, like teleop)       right stick X ... turn
- *   right bumper ...... hold for slow mode                       right trigger ... intake
- *   left trigger ...... un-jam                                   cross ........... hold to face the target CELL
- *   triangle .......... switch the target CELL (press it when the HIVE tips)
- *   OPTIONS + dpad down  robot is in the RED corner, back on the red wall, right side on the audience wall: reset there
- *
- * OPERATOR (gamepad 2)
- *   triangle .......... flywheel on / off
- *   right trigger ..... shoot ONE ball (when READY, and only after the last shot has its label)
- *   left trigger ...... un-jam                                   bumpers ......... nudge the aim left / right
- *   square ............ next mode: SET -> SWEEP -> TEST -> SET
- *     SET (the default): YOU pick the flywheel speed and hood; the shot table is not used.
- *       left stick up / down ... speed +/- SET_RPM_STEP      right stick up / down ... hood +/- SET_HOOD_STEP
- *       (hold a stick to keep stepping)                       left stick button ...... start from the shot table here
- *     SWEEP: the shot table plus a random speed and hood change after every shot.
- *     TEST: the shot table, no changes.
- *   Labels for the last shot (press another one before feeding the next ball to fix a mistake):
- *     cross ........... IN (went in)
- *     dpad down ....... SHORT (too low or too weak)          dpad up ......... LONG (too high or too strong)
- *     dpad left ....... WIDE LEFT                            dpad right ...... WIDE RIGHT
- *                       (left and right as seen from behind the robot, looking at the CELL)
- *     circle .......... OTHER (bounced out, hit the frame, nobody saw)
- *     SHARE ........... NOT A SHOT (no ball came out)
+ * Files are saved on the Control Hub in /sdcard/FIRST/data/shots/groups_Shot-Collector_*.csv
  */
 @TeleOp(name = "Shot Collector", group = "BioBuzz Tuning")
 class ShotCollector : OpMode() {
+    private data class BurstSnapshot(
+        val group: Int,
+        val seconds: Double,
+        val cell: String,
+        val distanceInches: Double,
+        val offAxisDegrees: Double,
+        val x: Double,
+        val y: Double,
+        val headingDegrees: Double,
+        val turretDegrees: Double,
+        val turretTrimDegrees: Double,
+        val targetRpm: Double,
+        val launchRpm: Double,
+        val hoodPosition: Double,
+        val hoodDegrees: Double,
+        val batteryVolts: Double,
+    )
+
     private lateinit var hubs: List<LynxModule>
     private lateinit var follower: Follower
     private lateinit var intake: Intake
     private lateinit var transfer: Transfer
     private lateinit var shooter: Shooter
     private lateinit var battery: Battery
-    private lateinit var logger: ShotLogger
-    private var webcam: Webcam? = null
-    private var pinpoint: GoBildaPinpointDriver? = null
-    private val relocalizer = Relocalizer()
-    private val clock = ElapsedTime()        // seconds since START
-    private val loopTimer = ElapsedTime()
-    private val feedTimer = ElapsedTime()
+    private var csvFile: CsvFile? = null
+    private var runName = "unknown"
 
-    /** How the flywheel speed and hood are picked (see the controls at the top). Logged in the "mode" column. */
-    private enum class CollectMode { SET, SWEEP, TEST }
-
-    private var targetCell = HiveCell.AUDIENCE_SIDE   // RED's CELL that starts up
-    private var mode = CollectMode.SET
-    private var setRpm = 0.0      // SET mode: the speed and hood the operator picked
-    private var setHood = 0.0
+    private val clock = ElapsedTime()
     private val rpmStick = StickSteps()
     private val hoodStick = StickSteps()
-    private var feedingOneBall = false
-    private var wasReady = false
-    private var feedsWithoutShot = 0
-    private var lastLabelText = "no labels yet"
+    private var lastLoopNanos = 0L
+
+    // RED drivers look toward +x and have FAR_SIDE on their left, AUDIENCE_SIDE on their right.
+    private val cellOnLeft = HiveCell.FAR_SIDE
+    private var targetCell = HiveCell.AUDIENCE_SIDE
+
+    private var intakeOn = false
+    private var manualRpm = 1500.0
+    private var manualHood = Hood.START_POSITION
+
+    private var nextGroupNumber = 1
+    private var rowsWritten = 0
+    private var pendingBurst: BurstSnapshot? = null
+    private var lastLoggedBurst: BurstSnapshot? = null
+    private var lastStatus = "Shoot a 4-ball group, then press 0-4 on gamepad 2"
 
     override fun init() {
-        // Telemetry also goes to Panels, but only when Panels is turned on (see RobotConstants.USE_PANELS).
         if (RobotConstants.USE_PANELS) {
             telemetry = JoinedTelemetry(PanelsTelemetry.ftcTelemetry, telemetry)
         }
-        // Read all the motor encoders at once, one time per loop (cleared at the start of loop()).
         hubs = hardwareMap.getAll(LynxModule::class.java)
         for (hub in hubs) {
             hub.bulkCachingMode = LynxModule.BulkCachingMode.MANUAL
         }
+
         follower = Constants.create(hardwareMap)
-        // The same Pinpoint the follower uses, to correct only x and y when the webcam fixes our position.
-        pinpoint = hardwareMap.getAll(GoBildaPinpointDriver::class.java).firstOrNull()
         intake = Intake(hardwareMap)
         transfer = Transfer(hardwareMap)
         shooter = Shooter(hardwareMap)
         battery = Battery(hardwareMap)
-        if (RobotConstants.USE_WEBCAM) {
-            webcam = Webcam(hardwareMap)
-        }
     }
 
     override fun init_loop() {
-        webcam?.applyCameraSettings()   // short exposure, once the camera is streaming
-        telemetry.addLine("Put the robot in the RED corner: back on the red wall, right side on the audience wall.")
-        telemetry.addLine("Load ONE POLLEN at a time. Spotter at the wall the CELL opening faces.")
-        telemetry.addData("Webcam", webcam?.status() ?: "not used (USE_WEBCAM = false)")
+        telemetry.addLine("Put the robot in RED's LEFT corner (back on RED wall, left side on FAR wall), facing BLUE.")
+        telemetry.addLine("Load 4 POLLEN. Shoot all 4, then log how many went in (0..4) on gamepad 2.")
         telemetry.update()
     }
 
     override fun start() {
         clock.reset()
-        loopTimer.reset()
+        lastLoopNanos = System.nanoTime()
         follower.setPose(Field.cornerPose(Alliance.RED))
-        relocalizer.forgetOldPictures(System.nanoTime())
-        logger = ShotLogger(AppUtil.ROBOT_DATA_DIR, "Shot Collector", Double.POSITIVE_INFINITY)
-        copyTableToSet()
-        pickNextSetting()
+        val file = CsvFile(File(AppUtil.ROBOT_DATA_DIR, "shots"), "groups_Shot-Collector", COLUMNS)
+        csvFile = file
+        runName = file.file?.nameWithoutExtension ?: "unknown"
     }
 
     override fun loop() {
         for (hub in hubs) {
             hub.clearBulkCache()
         }
-        val loopMs = loopTimer.milliseconds()
-        loopTimer.reset()
+
+        val now = System.nanoTime()
+        val dt = ((now - lastLoopNanos) / 1e9).coerceIn(0.0, 0.1)
+        lastLoopNanos = now
+
         follower.update()
-        var pose = follower.pose()
+        val pose = follower.pose()
         val velocity = follower.velocity()
         battery.update()
 
-        // The webcam fixes odometry drift (if turned on), so the logged distances stay right.
-        val camera = webcam
-        if (camera != null) {
-            camera.applyCameraSettings()   // does nothing once the exposure is set
-            camera.update()
-            if (RobotConstants.USE_TAGS_TO_FIX_POSITION) {
-                val fixed = relocalizer.correctedPosition(
-                    camera.newSightings, pose, hypot(velocity.vx, velocity.vy),
-                    Math.toDegrees(velocity.omega), System.nanoTime()
-                )
-                if (fixed != null) {
-                    pinpoint?.setPosX(fixed.x(), DistanceUnit.INCH)
-                    pinpoint?.setPosY(fixed.y(), DistanceUnit.INCH)
-                    pose = fixed
-                }
-            }
-        }
-
         drive(pose)
-        operatorButtons()
+        controls(dt)
 
-        // Aim a little against our motion (lead), because the ball keeps the robot's speed.
+        // Stationary auto-aim straight at the CELL opening (no velocity lead), with manual RPM & hood.
         val target = Field.openingPosition(Alliance.RED, targetCell)
-        val aimPoint = ShotFeatures.leadPoint(target, pose, velocity, RobotConstants.BALL_FLIGHT_SECONDS)
-        shooter.aimAt(pose, aimPoint)
+        shooter.rpmOverride = manualRpm
+        shooter.hoodOverride = manualHood
+        shooter.aimAt(pose, target)
 
-        val feeding = intakeAndShoot()
-
-        val shotFound = logger.update(
-            ShotLogData.make(
-                clock.seconds(), loopMs, Alliance.RED, targetCell, mode.name, pose, velocity,
-                target, aimPoint, RobotConstants.BALL_FLIGHT_SECONDS, shooter, false, feeding, false,
-                battery.volts, relocalizer.secondsSinceFix(System.nanoTime())
-            )
-        )
-        if (shotFound) {
-            feedingOneBall = false     // that ball is gone: stop feeding
-            gamepad2.rumbleBlips(1)    // one short blip: "label it now"
-        }
-
-        // One long buzz when the shooter becomes ready.
-        val ready = shooter.isReady()
-        if (ready && !wasReady) {
-            gamepad2.rumble(300)
-        }
-        wasReady = ready
-
-        showTelemetry(pose, velocity, target, aimPoint, loopMs)
+        intakeAndShoot(pose, velocity, target)
+        showTelemetry(pose, target)
     }
 
     override fun stop() {
@@ -203,166 +152,226 @@ class ShotCollector : OpMode() {
         intake.stop()
         transfer.stop()
         follower.stop()
-        follower.update()   // the follower only sends commands to the motors in update()
-        if (::logger.isInitialized) {
-            logger.close(clock.seconds())
-        }
+        follower.update()
+        csvFile?.close()
     }
 
     private fun drive(pose: Pose) {
         val forward = -gamepad1.left_stick_y.toDouble()
         val strafe = -gamepad1.left_stick_x.toDouble()
         var turn = -gamepad1.right_stick_x.toDouble()
-        if (gamepad1.cross) {
-            // Turn so the robot faces the target CELL.
-            val wantedHeading = Field.headingTo(pose, Field.openingPosition(Alliance.RED, targetCell))
-            turn = (Angle.normalizeSigned(wantedHeading - pose.heading()) * RobotConstants.AIM_TURN_GAIN).coerceIn(-1.0, 1.0)
-        }
-        var speed = 1.0
-        if (gamepad1.right_bumper) {
-            speed = RobotConstants.SLOW_MODE_SPEED
-        }
-        // Field-centric for the RED drivers (they look toward +x).
-        // Sent to the motors at the next follower.update().
-        follower.manual(ManualDrive.fieldCentric(forward * speed, strafe * speed, turn * speed, pose.heading(), 0.0))
 
-        if (gamepad1.triangleWasPressed()) {
-            targetCell = targetCell.other()
+        if (gamepad1.left_bumper) {
+            val middle = Math.toRadians(shooter.turret.middleDegrees)
+            val wantedHeading = Field.headingTo(pose, Field.openingPosition(Alliance.RED, targetCell)) - middle
+            val headingError = Angle.normalizeSigned(wantedHeading - pose.heading())
+            turn = (headingError * RobotConstants.AIM_TURN_GAIN).coerceIn(-1.0, 1.0)
         }
-        // Read the dpad first: reading it uses up the press.
-        if (gamepad1.dpadDownWasPressed() && gamepad1.options) {
-            follower.setPose(Field.cornerPose(Alliance.RED))
-            relocalizer.forgetOldPictures(System.nanoTime())
-            gamepad1.rumble(300)
-        }
+
+        val speed = if (gamepad1.right_bumper) RobotConstants.SLOW_MODE_SPEED else 1.0
+        follower.manual(ManualDrive.fieldCentric(forward * speed, strafe * speed, turn * speed, pose.heading(), 0.0))
     }
 
-    private fun operatorButtons() {
-        if (gamepad2.triangleWasPressed()) {
+    private fun controls(dt: Double) {
+        // Gamepad 1 & 2 square: toggle flywheel on / off.
+        if (gamepad1.squareWasPressed() || gamepad2.squareWasPressed()) {
             shooter.isOn = !shooter.isOn
         }
-        if (gamepad2.squareWasPressed()) {
-            mode = CollectMode.entries[(mode.ordinal + 1) % CollectMode.entries.size]
-            pickNextSetting()
+
+        // Gamepad 1 circle: toggle intake on / off.
+        if (gamepad1.circleWasPressed()) {
+            intakeOn = !intakeOn
         }
 
-        // SET mode: the sticks change the speed and hood. Read them in every mode, so a press made in
-        // another mode is not used up later.
-        val rpmSteps = rpmStick.update(-gamepad2.left_stick_y.toDouble())     // stick up = negative y
+        // Gamepad 1 dpad left / right: switch target CELL (LEFT / RIGHT from RED drivers' view).
+        if (gamepad1.dpadLeftWasPressed()) {
+            targetCell = cellOnLeft
+        }
+        if (gamepad1.dpadRightWasPressed()) {
+            targetCell = cellOnLeft.other()
+        }
+
+        // Flywheel RPM (+/- 50): gamepad 1 dpad up/down OR gamepad 2 left stick Y.
+        if (gamepad1.dpadUpWasPressed()) {
+            manualRpm = (manualRpm + RobotConstants.SET_RPM_STEP).coerceIn(0.0, RobotConstants.SET_MAX_RPM)
+        }
+        if (gamepad1.dpadDownWasPressed()) {
+            manualRpm = (manualRpm - RobotConstants.SET_RPM_STEP).coerceIn(0.0, RobotConstants.SET_MAX_RPM)
+        }
+        val rpmSteps = rpmStick.update(-gamepad2.left_stick_y.toDouble())
+        if (rpmSteps != 0) {
+            manualRpm = (manualRpm + rpmSteps * RobotConstants.SET_RPM_STEP).coerceIn(0.0, RobotConstants.SET_MAX_RPM)
+        }
+
+        // Gamepad 2 options: reset robot position to RED start corner.
+        if (gamepad2.optionsWasPressed()) {
+            follower.setPose(Field.cornerPose(Alliance.RED))
+            gamepad2.rumble(300)
+        }
+
+        // Gamepad 2 right stick Y: hood position (+/- 0.01).
         val hoodSteps = hoodStick.update(-gamepad2.right_stick_y.toDouble())
-        val copyTable = gamepad2.leftStickButtonWasPressed()
-        if (mode == CollectMode.SET) {
-            if (copyTable) {
-                copyTableToSet()
-            }
-            setRpm = (setRpm + rpmSteps * RobotConstants.SET_RPM_STEP).coerceIn(0.0, RobotConstants.SET_MAX_RPM)
-            setHood = (setHood + hoodSteps * RobotConstants.SET_HOOD_STEP)
+        if (hoodSteps != 0) {
+            manualHood = (manualHood + hoodSteps * RobotConstants.SET_HOOD_STEP)
                 .coerceIn(RobotConstants.HOOD_MIN_POSITION, RobotConstants.HOOD_MAX_POSITION)
-            pickNextSetting()
-        }
-        // Nudge the aim (positive = more to the left).
-        if (gamepad2.leftBumperWasPressed()) {
-            shooter.turretTrimDegrees += 1.0
-        }
-        if (gamepad2.rightBumperWasPressed()) {
-            shooter.turretTrimDegrees -= 1.0
         }
 
-        // Labels. Each button is read once per loop.
-        var label: String? = null
-        if (gamepad2.crossWasPressed()) label = ShotLogger.IN
-        if (gamepad2.dpadDownWasPressed()) label = ShotLogger.SHORT
-        if (gamepad2.dpadUpWasPressed()) label = ShotLogger.LONG
-        if (gamepad2.dpadLeftWasPressed()) label = ShotLogger.WIDE_LEFT
-        if (gamepad2.dpadRightWasPressed()) label = ShotLogger.WIDE_RIGHT
-        if (gamepad2.circleWasPressed()) label = ShotLogger.OTHER
-        if (gamepad2.shareWasPressed()) label = ShotLogger.NOT_A_SHOT
-        if (label != null) {
-            if (logger.waitingForLabel > 0) {
-                logger.label(label, clock.seconds())
-                lastLabelText = "shot #%d = %s (press another label to fix it, before the next ball)".format(logger.shotsFound, label)
-                pickNextSetting()   // SWEEP: a new random setting for the next ball
-            } else if (logger.relabelLastShot(label, clock.seconds())) {
-                lastLabelText = "shot #%d changed to %s".format(logger.shotsFound, label)
-            }
-            // Otherwise there is nothing to label (for example the robot saw no shot): the press is ignored.
+        // Gamepad 2 bumpers (hold): smoothly turn turret left / right.
+        val turretTurn = (if (gamepad2.left_bumper) 1.0 else 0.0) - (if (gamepad2.right_bumper) 1.0 else 0.0)
+        if (turretTurn != 0.0) {
+            shooter.turretTrimDegrees += turretTurn * TURRET_MANUAL_TURN_DPS * dt
         }
-    }
 
-    /** One ball per press. Returns true while feeding a ball into the flywheel. */
-    private fun intakeAndShoot(): Boolean {
-        val justPressed = gamepad2.rightTriggerWasPressed()   // true once per press, like the buttons
-        if (justPressed && !feedingOneBall && logger.waitingForLabel == 0 && shooter.isReady()) {
-            feedingOneBall = true
-            feedTimer.reset()
-        }
-        if (feedingOneBall && feedTimer.seconds() > RobotConstants.COLLECTOR_FEED_TIMEOUT_SECONDS) {
-            // No shot was found: maybe no ball was loaded, or the detector missed it. No row was made.
-            feedingOneBall = false
-            feedsWithoutShot += 1
-            lastLabelText = "NO SHOT SEEN on the last feed: do not label it, shoot again"
+        // Gamepad 2 circle: discard pending burst (e.g., accidental dry-fire or jam).
+        if (gamepad2.circleWasPressed() && pendingBurst != null) {
+            pendingBurst = null
+            lastStatus = "Pending group discarded (not saved)"
             gamepad2.rumbleBlips(2)
         }
 
-        if (gamepad1.left_trigger_pressed || gamepad2.left_trigger_pressed) {
-            feedingOneBall = false
+        // Score the 4-ball group on gamepad 2: down=0, left=1, up=2, right=3, triangle=4.
+        var madeOf4: Int? = null
+        if (gamepad2.dpadDownWasPressed()) madeOf4 = 0
+        if (gamepad2.dpadLeftWasPressed()) madeOf4 = 1
+        if (gamepad2.dpadUpWasPressed()) madeOf4 = 2
+        if (gamepad2.dpadRightWasPressed()) madeOf4 = 3
+        if (gamepad2.triangleWasPressed()) madeOf4 = 4
+
+        if (madeOf4 != null) {
+            logScore(madeOf4)
+        }
+    }
+
+    private fun intakeAndShoot(pose: Pose, velocity: Velocity, target: Pose) {
+        val outtake = gamepad1.left_trigger_pressed || gamepad2.left_trigger_pressed
+        val shoot = gamepad1.cross || gamepad2.cross
+
+        if (outtake) {
+            intakeOn = false
             intake.eject()
             transfer.reverse()
-        } else if (feedingOneBall) {
+        } else if (shoot) {
+            // Feeding starts a new 4-ball group: snapshot the robot and flywheel BEFORE balls dip RPM.
+            lastLoggedBurst = null
+            if (pendingBurst == null) {
+                pendingBurst = captureSnapshot(pose, velocity, target)
+            }
             intake.intake()
             transfer.feed()
-            return true
-        } else if (gamepad1.right_trigger_pressed) {
+        } else if (intakeOn) {
             intake.intake()
-            transfer.whileIntaking()
+            transfer.reverse()
         } else {
             intake.stop()
             transfer.stop()
         }
-        return false
     }
 
-    /**
-     * Sets the speed and hood for the next ball. SET: the operator's numbers. SWEEP: the shot table plus a
-     * random change. TEST: the shot table.
-     */
-    private fun pickNextSetting() {
-        shooter.rpmOffset = 0.0
-        shooter.hoodOffset = 0.0
-        shooter.rpmOverride = null
-        shooter.hoodOverride = null
-        when (mode) {
-            CollectMode.SET -> {
-                shooter.rpmOverride = setRpm
-                shooter.hoodOverride = setHood
+    private fun captureSnapshot(pose: Pose, velocity: Velocity, target: Pose): BurstSnapshot {
+        val features = ShotFeatures.compute(pose, velocity, target, targetCell)
+        return BurstSnapshot(
+            group = nextGroupNumber++,
+            seconds = clock.seconds(),
+            cell = targetCell.name,
+            distanceInches = features.distanceInches,
+            offAxisDegrees = features.offAxisDegrees,
+            x = pose.x(),
+            y = pose.y(),
+            headingDegrees = Math.toDegrees(pose.heading()),
+            turretDegrees = shooter.turret.angleDegrees,
+            turretTrimDegrees = shooter.turretTrimDegrees,
+            targetRpm = if (shooter.isOn) manualRpm else 0.0,
+            launchRpm = shooter.flywheel.currentRpm(),
+            hoodPosition = manualHood,
+            hoodDegrees = shooter.hood.angleDegrees(),
+            batteryVolts = battery.volts,
+        )
+    }
+
+    private fun logScore(madeOf4: Int) {
+        val burst = pendingBurst ?: lastLoggedBurst ?: return
+        val isRelabel = (pendingBurst == null)
+
+        val file = csvFile
+        if (file != null && file.isWorking()) {
+            file.addRow(
+                listOf(
+                    runName, RobotConstants.SHOOTER_CONFIG_TAG, burst.group, burst.seconds, burst.cell,
+                    burst.distanceInches, burst.offAxisDegrees,
+                    burst.x, burst.y, burst.headingDegrees,
+                    burst.turretDegrees, burst.turretTrimDegrees,
+                    burst.targetRpm, burst.launchRpm, burst.hoodPosition, burst.hoodDegrees,
+                    burst.batteryVolts, madeOf4, madeOf4 / 4.0,
+                )
+            )
+            file.flush()
+            if (file.isWorking()) {
+                rowsWritten += 1
             }
-            CollectMode.SWEEP -> {
-                shooter.rpmOffset = RobotConstants.SWEEP_RPM_OFFSETS.random()
-                shooter.hoodOffset = RobotConstants.SWEEP_HOOD_OFFSETS.random()
-            }
-            CollectMode.TEST -> {}
+        }
+
+        pendingBurst = null
+        lastLoggedBurst = burst
+        gamepad2.rumbleBlips(1)
+        lastStatus = if (isRelabel) {
+            "Group #%d updated to %d/4".format(burst.group, madeOf4)
+        } else {
+            "Group #%d saved: %d/4 (%.0f in, %.0f rpm, hood %.2f)".format(
+                burst.group, madeOf4, burst.distanceInches, burst.launchRpm, burst.hoodPosition
+            )
         }
     }
 
-    /** SET mode: start from what the shot table says for the current distance (rounded to whole steps). */
-    private fun copyTableToSet() {
-        setRpm = (Math.round(shooter.setting.flywheelRpm / RobotConstants.SET_RPM_STEP) * RobotConstants.SET_RPM_STEP)
-            .coerceIn(0.0, RobotConstants.SET_MAX_RPM)
-        setHood = (Math.round(shooter.setting.hoodPosition / RobotConstants.SET_HOOD_STEP) * RobotConstants.SET_HOOD_STEP)
-            .coerceIn(RobotConstants.HOOD_MIN_POSITION, RobotConstants.HOOD_MAX_POSITION)
+    private fun showTelemetry(pose: Pose, target: Pose) {
+        val pending = pendingBurst
+        if (pending != null) {
+            telemetry.addLine(
+                "SCORE GROUP #%d (%.0f in, %.0f rpm, hood %.2f): down=0 left=1 up=2 right=3 triangle=4 | circle=discard".format(
+                    pending.group, pending.distanceInches, pending.launchRpm, pending.hoodPosition
+                )
+            )
+        } else {
+            telemetry.addData("Status", lastStatus)
+        }
+
+        val shooterStatus = when {
+            !shooter.isOn -> "FLYWHEEL OFF"
+            shooter.targetOutOfReach() -> "TURN THE ROBOT: the turret cannot reach"
+            else -> "ON"
+        }
+        telemetry.addData("Shooter", shooterStatus)
+        telemetry.addData("Intake", if (intakeOn) "ON" else "OFF")
+        telemetry.addData("Target CELL", "RED %s (%s)".format(targetCell, if (targetCell == cellOnLeft) "LEFT" else "RIGHT"))
+        telemetry.addData(
+            "Now",
+            "distance %.1f in | turret %.0f deg (trim %+.0f)".format(
+                shooter.distanceTo(pose, target), shooter.turret.angleDegrees, shooter.turretTrimDegrees
+            )
+        )
+        telemetry.addData(
+            "Flywheel",
+            "%.0f / %.0f rpm (%s) | hood %.2f".format(
+                shooter.flywheel.currentRpm(), manualRpm, if (shooter.isOn) "ON" else "OFF", manualHood
+            )
+        )
+        telemetry.addData(
+            "Position",
+            "x %.1f  y %.1f  heading %.0f | battery %.1f V".format(
+                pose.x(), pose.y(), Math.toDegrees(pose.heading()), battery.volts
+            )
+        )
+        val fileName = csvFile?.file?.name ?: "LOG OFF"
+        telemetry.addData("Log", "%s | %d rows".format(fileName, rowsWritten))
+        telemetry.update()
     }
 
-    /**
-     * Turns a stick into steps: +1 or -1 once when it is pushed past halfway, then more while it is held
-     * (first after 0.4 s, then every 0.1 s). Otherwise 0.
-     */
+    /** Turns a stick into +1 / -1 steps when pushed past halfway, repeating while held. */
     private class StickSteps {
         private val timer = ElapsedTime()
         private var held = 0
         private var repeating = false
 
         fun update(stick: Double): Int {
-            // It must be pushed past 0.6 to start, but only let go below 0.3 to stop, so it does not flicker.
             val direction = when {
                 stick > 0.6 || (held == 1 && stick > 0.3) -> 1
                 stick < -0.6 || (held == -1 && stick < -0.3) -> -1
@@ -387,48 +396,16 @@ class ShotCollector : OpMode() {
         }
     }
 
-    private fun showTelemetry(pose: Pose, velocity: Velocity, target: Pose, aimPoint: Pose, loopMs: Double) {
-        telemetry.addData("Shooter", shooter.status())
-        if (logger.waitingForLabel > 0) {
-            telemetry.addLine("LABEL SHOT #%d: cross IN | dpad SHORT/LONG/WIDE | circle OTHER | SHARE no shot".format(logger.shotsFound))
-        } else {
-            telemetry.addData("Last label", lastLabelText)
-        }
-        val modeText = when (mode) {
-            CollectMode.SET -> "SET: %.0f rpm, hood %.2f | left stick rpm, right stick hood, L3 = table (%.0f rpm, hood %.2f)".format(
-                setRpm, setHood, shooter.setting.flywheelRpm, shooter.setting.hoodPosition
-            )
-            CollectMode.SWEEP -> "SWEEP: next ball table %+.0f rpm, hood %+.2f".format(shooter.rpmOffset, shooter.hoodOffset)
-            CollectMode.TEST -> "TEST: the shot table, no changes"
-        }
-        telemetry.addData("Mode", "$modeText   (gamepad 2 square switches)")
-        val features = ShotFeatures.compute(pose, velocity, target, targetCell)
-        val turret = ShotFeatures.turretPosition(pose)
-        val leadDegrees = Math.toDegrees(Angle.normalizeSigned(Field.headingTo(turret, aimPoint) - Field.headingTo(turret, target)))
-        telemetry.addData(
-            "Now",
-            "%.0f in | toward %+.0f | left %+.0f in/s | turn %.0f deg/s | lead %.0f deg".format(
-                features.distanceInches, features.towardSpeed, features.leftSpeed, features.turnDegreesPerSecond, leadDegrees
-            )
+    companion object {
+        private const val TURRET_MANUAL_TURN_DPS = 60.0
+
+        val COLUMNS = listOf(
+            "run", "config", "group", "t_s", "cell",
+            "distance_in", "off_axis_deg",
+            "x_in", "y_in", "heading_deg",
+            "turret_deg", "turret_trim_deg",
+            "target_rpm", "launch_rpm", "hood_pos", "hood_deg",
+            "battery_v", "made_of_4", "hit_rate",
         )
-        telemetry.addData(
-            "Flywheel",
-            "%.0f / %.0f rpm | hood %.2f".format(
-                shooter.flywheel.currentRpm(), shooter.flywheel.targetRpm, shooter.hood.position
-            )
-        )
-        telemetry.addData("Target CELL", "RED $targetCell (gamepad 1 triangle switches)")
-        telemetry.addData("Last shot", logger.lastShotSummary())
-        telemetry.addData(
-            "Log",
-            "%s | %d rows | feeds without a shot: %d".format(logger.fileName(), logger.rowsWritten, feedsWithoutShot)
-        )
-        telemetry.addData(
-            "Position",
-            "x %.1f  y %.1f  heading %.0f | battery %.1f V | loop %.0f ms".format(
-                pose.x(), pose.y(), Math.toDegrees(pose.heading()), battery.volts, loopMs
-            )
-        )
-        telemetry.update()
     }
 }

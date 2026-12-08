@@ -30,6 +30,7 @@ object RobotConstants {
     const val FLYWHEEL_MOTOR_1 = "flywheel1"
     const val FLYWHEEL_MOTOR_2 = "flywheel2"
     const val HOOD_SERVO = "hood"
+    const val FLOWER_SERVO = "flower"
     const val TURRET_SERVO_1 = "turret1"
     const val TURRET_SERVO_2 = "turret2"
     const val LIMELIGHT = "limelight"
@@ -51,7 +52,7 @@ object RobotConstants {
     const val POLLEN_MAX_TURN = 0.5
 
     // ---------------- Intake and transfer ----------------
-    const val INTAKE_POWER = 0.8
+    const val INTAKE_POWER = 1.0
     const val EJECT_POWER = -0.8
     const val TRANSFER_FEED_POWER = 1.0      // pushes POLLEN into the flywheel
     const val TRANSFER_REVERSE_POWER = -0.6
@@ -81,14 +82,19 @@ object RobotConstants {
     const val HOOD_DEGREES_AT_MIN_POSITION = Double.NaN
     const val HOOD_DEGREES_AT_MAX_POSITION = Double.NaN
 
+    // ---------------- Flower ----------------
+    // Servo positions for the flower stick (tune both). Flower initializes at FLOWER_END_POSITION.
+    const val FLOWER_INIT_POSITION = 0.0
+    const val FLOWER_END_POSITION = 1.0
+
     // ---------------- Turret ----------------
     // Turret angle 0 = shooter points straight forward (over the intake).
     // Positive angles turn the turret to the LEFT (counterclockwise seen from above).
-    // Measured in Test TeleOp by eye: straight forward at 0.1, straight right at 0.35, straight back at 0.61.
-    // (The line through forward and back puts straight right at 0.355: within the 0.01 step.)
-    const val TURRET_POSITION_AT_0_DEGREES = 0.270
-    const val TURRET_POSITION_AT_CALIBRATION = 0.760  // shooter pointing straight BACK, reached by turning RIGHT
-    const val TURRET_CALIBRATION_DEGREES = -180.0
+    // Shifted by -110 deg from the old 0.260/0.770 calibration (where -110 deg pointed straight forward):
+    // 0.260 + 110 * (0.510 / 180) = 0.572 at 0 deg; turning LEFT (+180 deg) reaches 0.062.
+    const val TURRET_POSITION_AT_0_DEGREES = 0.240
+    const val TURRET_POSITION_AT_CALIBRATION = 0.74  // shooter pointing straight BACK, reached by turning LEFT
+    const val TURRET_CALIBRATION_DEGREES = 180.0
     // One full turn is 1.02 of the servo range, so the servo cannot quite reach every direction: servo 0 points
     // 35 degrees LEFT, servo 1 points 318 degrees RIGHT (= 42 degrees left). Between 35 and 42 degrees to the
     // front-left the turret cannot point (TURN THE ROBOT). When the target crosses that gap, the turret must
