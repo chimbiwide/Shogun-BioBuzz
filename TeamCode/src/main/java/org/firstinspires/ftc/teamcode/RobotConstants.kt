@@ -94,7 +94,7 @@ object RobotConstants {
     // 0.260 + 110 * (0.510 / 180) = 0.572 at 0 deg; turning LEFT (+180 deg) reaches 0.062.
     const val TURRET_POSITION_AT_0_DEGREES = 0.240
     const val TURRET_POSITION_AT_CALIBRATION = 0.74  // shooter pointing straight BACK, reached by turning LEFT
-    const val TURRET_CALIBRATION_DEGREES = 180.0
+    const val TURRET_CALIBRATION_DEGREES = -180.0
     // One full turn is 1.02 of the servo range, so the servo cannot quite reach every direction: servo 0 points
     // 35 degrees LEFT, servo 1 points 318 degrees RIGHT (= 42 degrees left). Between 35 and 42 degrees to the
     // front-left the turret cannot point (TURN THE ROBOT). When the target crosses that gap, the turret must
@@ -111,7 +111,7 @@ object RobotConstants {
     // Too high: READY comes before the turret gets there. Too low: READY comes late.
     const val TURRET_DEGREES_PER_SECOND = 135.0
     // Scales the turret servo speed (0.05 to 1.0). 1.0 = full speed (no slowing), 0.5 = 50% speed for testing.
-    const val TURRET_SPEED_SCALE = 0.85
+    const val TURRET_SPEED_SCALE = 0.9
     // Auto-aim points the turret from where the robot WILL be this many seconds from now (from its speed and
     // turn rate), so the turret keeps up while the robot drives and turns instead of trailing behind.
     // Turret trails behind when you turn the robot: make it bigger. Runs ahead or wobbles: smaller. 0 = off.
