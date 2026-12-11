@@ -13,7 +13,7 @@ import org.firstinspires.ftc.teamcode.RobotConstants
  */
 class Hood(hardwareMap: HardwareMap) {
     companion object {
-        const val START_POSITION = 0.9
+        const val START_POSITION = 1.0
         const val END_POSITION = 0.3
         const val SPEED = 1.0
         const val TRIGGER_DEADBAND = 0.05

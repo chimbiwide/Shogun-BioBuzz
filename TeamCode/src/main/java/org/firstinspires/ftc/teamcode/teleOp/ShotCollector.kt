@@ -25,6 +25,7 @@ import org.firstinspires.ftc.teamcode.tools.Intake
 import org.firstinspires.ftc.teamcode.tools.Shooter
 import org.firstinspires.ftc.teamcode.tools.Transfer
 import java.io.File
+import kotlin.math.abs
 
 /*
  * Simplified Shot Collector for stationary 4-ball groups (RED half of the field).
@@ -71,7 +72,6 @@ class ShotCollector : OpMode() {
 
     private val clock = ElapsedTime()
     private val rpmStick = StickSteps()
-    private val hoodStick = StickSteps()
     private var lastLoopNanos = 0L
 
     // RED drivers look toward +x and have FAR_SIDE on their left, AUDIENCE_SIDE on their right.
@@ -143,7 +143,7 @@ class ShotCollector : OpMode() {
         shooter.aimAt(pose, target)
 
         intakeAndShoot(pose, velocity, target)
-        showTelemetry(pose, target)
+        showTelemetry(pose, velocity, target)
     }
 
     override fun stop() {
@@ -209,10 +209,10 @@ class ShotCollector : OpMode() {
             gamepad2.rumble(300)
         }
 
-        // Gamepad 2 right stick Y: hood position (+/- 0.01).
-        val hoodSteps = hoodStick.update(-gamepad2.right_stick_y.toDouble())
-        if (hoodSteps != 0) {
-            manualHood = (manualHood + hoodSteps * RobotConstants.SET_HOOD_STEP)
+        // Gamepad 2 right stick Y: smoothly adjust hood position (proportional to stick deflection).
+        val hoodInput = gamepad2.right_stick_y.toDouble()
+        if (abs(hoodInput) > HOOD_STICK_DEADBAND) {
+            manualHood = (manualHood + hoodInput * HOOD_MANUAL_SPEED * dt)
                 .coerceIn(RobotConstants.HOOD_MIN_POSITION, RobotConstants.HOOD_MAX_POSITION)
         }
 
@@ -322,7 +322,17 @@ class ShotCollector : OpMode() {
         }
     }
 
-    private fun showTelemetry(pose: Pose, target: Pose) {
+    private fun showTelemetry(pose: Pose, velocity: Velocity, target: Pose) {
+        val features = ShotFeatures.compute(pose, velocity, target, targetCell)
+        if (features.offAxisDegrees > 90.0) {
+            val switchButton = if (targetCell == cellOnLeft) "dpad right" else "dpad left"
+            telemetry.addLine(
+                "!!! WRONG CELL? Behind opening (%.0f deg off-axis) - press g1 %s !!!".format(
+                    features.offAxisDegrees, switchButton
+                )
+            )
+        }
+
         val pending = pendingBurst
         if (pending != null) {
             telemetry.addLine(
@@ -344,8 +354,8 @@ class ShotCollector : OpMode() {
         telemetry.addData("Target CELL", "RED %s (%s)".format(targetCell, if (targetCell == cellOnLeft) "LEFT" else "RIGHT"))
         telemetry.addData(
             "Now",
-            "distance %.1f in | turret %.0f deg (trim %+.0f)".format(
-                shooter.distanceTo(pose, target), shooter.turret.angleDegrees, shooter.turretTrimDegrees
+            "distance %.1f in | off-axis %.0f deg | turret %.0f deg (trim %+.0f)".format(
+                features.distanceInches, features.offAxisDegrees, shooter.turret.angleDegrees, shooter.turretTrimDegrees
             )
         )
         telemetry.addData(
@@ -398,6 +408,8 @@ class ShotCollector : OpMode() {
 
     companion object {
         private const val TURRET_MANUAL_TURN_DPS = 60.0
+        private const val HOOD_MANUAL_SPEED = 0.5
+        private const val HOOD_STICK_DEADBAND = 0.1
 
         val COLUMNS = listOf(
             "run", "config", "group", "t_s", "cell",

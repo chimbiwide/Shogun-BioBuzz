@@ -7,6 +7,7 @@ import com.pedropathing.utils.Angle
 import com.qualcomm.hardware.lynx.LynxModule
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode
+import com.qualcomm.robotcore.hardware.ServoImplEx
 import com.qualcomm.robotcore.util.ElapsedTime
 import org.firstinspires.ftc.teamcode.RobotConstants
 import org.firstinspires.ftc.teamcode.game.Alliance
@@ -15,52 +16,15 @@ import org.firstinspires.ftc.teamcode.game.HiveTracker
 import org.firstinspires.ftc.teamcode.game.PoseStorage
 import org.firstinspires.ftc.teamcode.pedro.Constants
 import org.firstinspires.ftc.teamcode.tools.Flower
-import org.firstinspires.ftc.teamcode.tools.Hood
 import org.firstinspires.ftc.teamcode.tools.Intake
 import org.firstinspires.ftc.teamcode.tools.Shooter
 import org.firstinspires.ftc.teamcode.tools.Transfer
 import kotlin.math.abs
 
-/** Action to run once the robot arrives at an AutoStep pose. */
-sealed class AutoAction {
-    object NONE : AutoAction()
-
-    /**
-     * Spin up and feed POLLEN.
-     * Pass rpm / hood to override ShotTable, or leave null to use ShotTable for the distance.
-     */
-    data class SHOOT(
-        val rpm: Double? = 1500.0,
-        val hood: Double? = Hood.START_POSITION,
-        val spinUpSeconds: Double = 1.0,
-        val feedSeconds: Double = RobotConstants.FEED_SECONDS,
-    ) : AutoAction()
-
-    /** Hold position and run intake for this many seconds. */
-    data class INTAKE(val seconds: Double = RobotConstants.AUTO_GARDEN_INTAKE_SECONDS) : AutoAction()
-
-    /** Flip the flower servo once. */
-    object FLIP_FLOWER : AutoAction()
-
-    /** Hold position for this many seconds. */
-    data class WAIT(val seconds: Double) : AutoAction()
-}
-
-/**
- * One waypoint in QualAuto.
- * Poses are written for RED; BLUE automatically flips them via Field.forAlliance().
- */
-data class AutoStep(
-    val pose: Pose,
-    val action: AutoAction = AutoAction.NONE,
-    val slow: Boolean = false,
-    val intakeWhileDriving: Boolean = false,
-)
-
 /*
  * Lean waypoint-based autonomous.
- * Drives through steps() in order, running each step's AutoAction upon arrival.
- * Edit startPose and steps() below to change the route.
+ * Drives through AutoPoses.steps in order, running each step's AutoAction upon arrival.
+ * Edit AutoPoses.kt to customize the startPose and steps list.
  */
 abstract class QualAuto(private val alliance: Alliance) : LinearOpMode() {
     private lateinit var hubs: List<LynxModule>
@@ -74,20 +38,11 @@ abstract class QualAuto(private val alliance: Alliance) : LinearOpMode() {
     private var status = "init"
 
     /** Starting pose (written for RED; BLUE flips automatically). */
-    protected open val startPose: Pose = AutoPoses.AUDIENCE_START
+    protected open val startPose: Pose
+        get() = AutoPoses.startPose
 
     /** Ordered list of poses to visit and actions to run at each pose (written for RED). */
-    protected open fun steps(): List<AutoStep> = listOf(
-        AutoStep(AutoPoses.AUDIENCE_START, action = AutoAction.SHOOT()),
-        AutoStep(AutoPoses.LEAVE_AUDIENCE_WALL),
-        AutoStep(AutoPoses.GARDEN_APPROACH),
-        AutoStep(AutoPoses.GARDEN_PICKUP, action = AutoAction.INTAKE(), slow = true, intakeWhileDriving = true),
-        AutoStep(AutoPoses.GARDEN_BACK_OFF),
-        AutoStep(AutoPoses.SHOOT_AUDIENCE_SIDE, action = AutoAction.SHOOT()),
-        AutoStep(AutoPoses.LANE_AUDIENCE_SIDE),
-        AutoStep(AutoPoses.PARK_MIDDLE_LINE_UP),
-        AutoStep(AutoPoses.PARK_MIDDLE),
-    )
+    protected open fun steps(): List<AutoStep> = AutoPoses.steps
 
     override fun runOpMode() {
         hubs = hardwareMap.getAll(LynxModule::class.java)
@@ -106,10 +61,20 @@ abstract class QualAuto(private val alliance: Alliance) : LinearOpMode() {
         follower.setPose(start)
         transfer.stop()
 
+        // Move hood (and turret) once during INIT while motors are off and battery voltage is full.
+        val firstShoot = steps().map { it.action }.filterIsInstance<AutoAction.SHOOT>().firstOrNull()
+        if (firstShoot != null) {
+            shooter.hoodOverride = firstShoot.hood
+            shooter.rpmOverride = firstShoot.rpm
+        }
+        (shooter.hood.servo as? ServoImplEx)?.setPwmEnable()
+        aimShooter(start)
+
         while (opModeInInit()) {
             telemetry.addData("QualAuto", alliance)
             telemetry.addData("Steps", steps().size)
             telemetry.addData("Start pose", "x %.1f  y %.1f  h %.0f".format(start.x(), start.y(), Math.toDegrees(start.heading())))
+            telemetry.addData("Hood", "target %.2f | servo %.2f".format(shooter.hood.position, shooter.hood.servo.position))
             telemetry.update()
             sleep(20)
         }
@@ -123,10 +88,19 @@ abstract class QualAuto(private val alliance: Alliance) : LinearOpMode() {
             val route = steps()
             for ((index, step) in route.withIndex()) {
                 if (!opModeIsActive()) break
-                val target = Field.forAlliance(step.pose, alliance)
+                // Pre-apply the step's hood/RPM overrides before driving so the hood moves straight
+                // to the target position instead of going to ShotTable's default (0.48) first.
+                if (step.action is AutoAction.SHOOT) {
+                    shooter.hoodOverride = step.action.hood
+                    shooter.rpmOverride = step.action.rpm
+                }
 
-                status = "step ${index + 1}/${route.size}: driving"
-                driveTo(target, step.slow, step.intakeWhileDriving)
+                val stepPose = step.pose
+                if (stepPose != null) {
+                    val target = Field.forAlliance(stepPose, alliance)
+                    status = "step ${index + 1}/${route.size}: driving"
+                    driveTo(target, step.slow, step.intakeWhileDriving)
+                }
 
                 status = "step ${index + 1}/${route.size}: ${step.action::class.simpleName}"
                 runAction(step.action)
@@ -148,7 +122,8 @@ abstract class QualAuto(private val alliance: Alliance) : LinearOpMode() {
 
     private fun driveTo(target: Pose, slow: Boolean, intakeWhileDriving: Boolean) {
         val here = follower.pose()
-        if (Field.distance(here, target) < 2.0) {
+        val holding = Field.distance(here, target) < 2.0
+        if (holding) {
             follower.hold(target)
         } else {
             // Pedro 3.0.0: use .constant() on Paths.line (do not use .linear()).
@@ -167,7 +142,7 @@ abstract class QualAuto(private val alliance: Alliance) : LinearOpMode() {
         val timer = ElapsedTime()
         while (opModeIsActive() && timer.seconds() < RobotConstants.AUTO_PATH_TIMEOUT_SECONDS) {
             updateRobot()
-            if (!follower.isBusy() && isCloseTo(target)) break
+            if ((holding || !follower.isBusy()) && isCloseTo(target)) break
         }
         if (follower.isBusy()) {
             follower.hold(follower.pose())
@@ -185,8 +160,13 @@ abstract class QualAuto(private val alliance: Alliance) : LinearOpMode() {
             is AutoAction.SHOOT -> {
                 shooter.rpmOverride = action.rpm
                 shooter.hoodOverride = action.hood
-                shooter.isOn = true
+                (shooter.hood.servo as? ServoImplEx)?.setPwmEnable()
 
+                // Give the hood servo time to finish moving before the flywheel pulls startup current.
+                shooter.isOn = false
+                waitWhileUpdating(0.35)
+
+                shooter.isOn = true
                 waitWhileUpdating(action.spinUpSeconds)
 
                 intake.intake()
@@ -224,6 +204,14 @@ abstract class QualAuto(private val alliance: Alliance) : LinearOpMode() {
         }
     }
 
+    private fun aimShooter(pose: Pose) {
+        if (AutoPoses.useAutoAim) {
+            shooter.aimAt(pose, hive.target())
+        } else {
+            shooter.aimStraight(RobotConstants.MANUAL_DISTANCE_INCHES)
+        }
+    }
+
     private fun updateRobot() {
         for (hub in hubs) {
             hub.clearBulkCache()
@@ -231,13 +219,13 @@ abstract class QualAuto(private val alliance: Alliance) : LinearOpMode() {
         follower.update()
         val pose = follower.pose()
 
-        shooter.aimAt(pose, hive.target())
+        aimShooter(pose)
         PoseStorage.save(pose, hive.upCell)
 
         telemetry.addData("Status", status)
         telemetry.addData("Pose", "x %.1f  y %.1f  h %.0f".format(pose.x(), pose.y(), Math.toDegrees(pose.heading())))
-        telemetry.addData("Flywheel", "%.0f / %.0f rpm | hood %.2f".format(
-            shooter.flywheel.currentRpm(), shooter.flywheel.targetRpm, shooter.hood.position
+        telemetry.addData("Flywheel", "%.0f / %.0f rpm | hood %.2f (servo %.2f)".format(
+            shooter.flywheel.currentRpm(), shooter.flywheel.targetRpm, shooter.hood.position, shooter.hood.servo.position
         ))
         telemetry.update()
     }

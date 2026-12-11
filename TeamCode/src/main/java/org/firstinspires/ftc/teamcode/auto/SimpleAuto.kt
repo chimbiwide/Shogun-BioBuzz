@@ -70,7 +70,7 @@ abstract class SimpleAuto(private val alliance: Alliance) : LinearOpMode() {
         shooter = Shooter(hardwareMap)
         hive = HiveTracker(alliance)
 
-        val startPose = Field.forAlliance(AutoPoses.AUDIENCE_START, alliance)
+        val startPose = Field.forAlliance(LegacyAutoPoses.AUDIENCE_START, alliance)
         follower.setPose(startPose)
         // Point the turret and hood, and make sure the transfer is stopped, once, now.
         // Nothing may move after INIT is done (rule G304.H).
@@ -107,14 +107,14 @@ abstract class SimpleAuto(private val alliance: Alliance) : LinearOpMode() {
         waitSeconds(startDelaySeconds)
         shootAll()                           // the 4 POLLEN we started with
 
-        driveTo(AutoPoses.LEAVE_AUDIENCE_WALL)
-        driveTo(AutoPoses.LANE_AUDIENCE_SIDE)
+        driveTo(LegacyAutoPoses.LEAVE_AUDIENCE_WALL)
+        driveTo(LegacyAutoPoses.LANE_AUDIENCE_SIDE)
         if (parkInCorner) {
-            driveTo(AutoPoses.PARK_CORNER_LINE_UP)
-            driveTo(AutoPoses.PARK_CORNER)
+            driveTo(LegacyAutoPoses.PARK_CORNER_LINE_UP)
+            driveTo(LegacyAutoPoses.PARK_CORNER)
         } else {
-            driveTo(AutoPoses.PARK_MIDDLE_LINE_UP)
-            driveTo(AutoPoses.PARK_MIDDLE)
+            driveTo(LegacyAutoPoses.PARK_MIDDLE_LINE_UP)
+            driveTo(LegacyAutoPoses.PARK_MIDDLE)
         }
 
         step = "parked"

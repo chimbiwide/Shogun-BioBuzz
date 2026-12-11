@@ -15,6 +15,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit
 import org.firstinspires.ftc.teamcode.RobotConstants
 import org.firstinspires.ftc.teamcode.game.Alliance
 import org.firstinspires.ftc.teamcode.game.Field
+import org.firstinspires.ftc.teamcode.game.HiveCell
 import org.firstinspires.ftc.teamcode.game.HiveTracker
 import org.firstinspires.ftc.teamcode.game.PoseStorage
 import org.firstinspires.ftc.teamcode.game.Relocalizer
@@ -100,7 +101,7 @@ abstract class BioBuzzAuto(private val alliance: Alliance, private val routine: 
         // The same Pinpoint the follower uses, to correct only x and y when the webcam fixes our position.
         pinpoint = hardwareMap.getAll(GoBildaPinpointDriver::class.java).firstOrNull()
 
-        val startPose = place(if (routine == Routine.GARDEN) AutoPoses.AUDIENCE_START else AutoPoses.FAR_START)
+        val startPose = place(if (routine == Routine.GARDEN) LegacyAutoPoses.AUDIENCE_START else LegacyAutoPoses.FAR_START)
         follower.setPose(startPose)
         // Point the turret and hood, and make sure the transfer is stopped, once, now.
         // Nothing may move after INIT is done (rule G304.H), so the INIT loop below only reads
@@ -151,12 +152,12 @@ abstract class BioBuzzAuto(private val alliance: Alliance, private val routine: 
         waitSeconds(startDelaySeconds)
         val shotPreloads = shootAll()               // the 4 POLLEN we started with
 
-        driveTo(AutoPoses.LEAVE_AUDIENCE_WALL)      // off the wall first, so there is room to turn
+        driveTo(LegacyAutoPoses.LEAVE_AUDIENCE_WALL)      // off the wall first, so there is room to turn
         if (shotPreloads) {
             // Only pick up more POLLEN when the robot is empty: never more than 4 (rule G407).
-            driveTo(AutoPoses.GARDEN_APPROACH)
+            driveTo(LegacyAutoPoses.GARDEN_APPROACH)
             collectGarden()                         // our GARDEN's 4 POLLEN
-            driveTo(AutoPoses.GARDEN_BACK_OFF)
+            driveTo(LegacyAutoPoses.GARDEN_BACK_OFF)
         }
         goToShootingSpot()
         shootAll()
@@ -166,7 +167,7 @@ abstract class BioBuzzAuto(private val alliance: Alliance, private val routine: 
 
     private fun runGoAround() {
         waitSeconds(startDelaySeconds)
-        driveTo(AutoPoses.LEAVE_FAR_WALL)
+        driveTo(LegacyAutoPoses.LEAVE_FAR_WALL)
         goToShootingSpot()                          // drives around the HIVE
         shootAll()                                  // the 4 POLLEN we started with
 
@@ -317,18 +318,18 @@ abstract class BioBuzzAuto(private val alliance: Alliance, private val routine: 
     private fun goToShootingSpot() {
         shooter.isOn = true      // the flywheel speeds up while we drive
         val spot = if (hive.upCell == Field.startingUpCell(alliance)) {
-            AutoPoses.SHOOT_AUDIENCE_SIDE     // in RED's view, the CELL that starts up opens toward the audience
+            LegacyAutoPoses.SHOOT_AUDIENCE_SIDE     // in RED's view, the CELL that starts up opens toward the audience
         } else {
-            AutoPoses.SHOOT_FAR_SIDE
+            LegacyAutoPoses.SHOOT_FAR_SIDE
         }
         val spotOnAudienceSide = spot.y() < Field.HIVE_Y
         if (onAudienceSide() && !spotOnAudienceSide) {
-            driveTo(AutoPoses.LANE_AUDIENCE_SIDE)
-            driveTo(AutoPoses.LANE_FAR_SIDE)
+            driveTo(LegacyAutoPoses.LANE_AUDIENCE_SIDE)
+            driveTo(LegacyAutoPoses.LANE_FAR_SIDE)
         }
         if (!onAudienceSide() && spotOnAudienceSide) {
-            driveTo(AutoPoses.LANE_FAR_SIDE)
-            driveTo(AutoPoses.LANE_AUDIENCE_SIDE)
+            driveTo(LegacyAutoPoses.LANE_FAR_SIDE)
+            driveTo(LegacyAutoPoses.LANE_AUDIENCE_SIDE)
         }
         driveTo(spot)
     }
@@ -394,7 +395,7 @@ abstract class BioBuzzAuto(private val alliance: Alliance, private val routine: 
         if (timeToPark()) return
         intake.intake()
         transfer.whileIntaking()
-        driveTo(AutoPoses.GARDEN_PICKUP, slow = true)
+        driveTo(LegacyAutoPoses.GARDEN_PICKUP, slow = true)
         step = "picking up GARDEN POLLEN"
         waitSeconds(RobotConstants.AUTO_GARDEN_INTAKE_SECONDS)
         intake.stop()
@@ -408,13 +409,13 @@ abstract class BioBuzzAuto(private val alliance: Alliance, private val routine: 
         intake.stop()
         transfer.stop()
 
-        val spot = place(if (parkInCorner) AutoPoses.PARK_CORNER else AutoPoses.PARK_MIDDLE)
-        val lineUp = place(if (parkInCorner) AutoPoses.PARK_CORNER_LINE_UP else AutoPoses.PARK_MIDDLE_LINE_UP)
+        val spot = place(if (parkInCorner) LegacyAutoPoses.PARK_CORNER else LegacyAutoPoses.PARK_MIDDLE)
+        val lineUp = place(if (parkInCorner) LegacyAutoPoses.PARK_CORNER_LINE_UP else LegacyAutoPoses.PARK_MIDDLE_LINE_UP)
         // Keep the heading we have now until the line-up spot. When time runs out we may be right
         // next to a wall (for example in the GARDEN corner), where there is no room to turn.
         val heading = follower.pose().heading()
         if (onAudienceSide()) {
-            val lane = place(AutoPoses.LANE_AUDIENCE_SIDE)
+            val lane = place(LegacyAutoPoses.LANE_AUDIENCE_SIDE)
             followPath(lane.withHeading(heading), slow = false, stopWhenTimeToPark = false)
         }
         followPath(lineUp.withHeading(heading), slow = false, stopWhenTimeToPark = false)
@@ -485,3 +486,33 @@ class BlueGardenAuto : BioBuzzAuto(Alliance.BLUE, Routine.GARDEN)
 
 @Autonomous(name = "Blue Go Around (audience wall)", group = "BioBuzz", preselectTeleOp = RobotConstants.TELEOP_BLUE)
 class BlueGoAroundAuto : BioBuzzAuto(Alliance.BLUE, Routine.GO_AROUND)
+
+/** Named poses kept for the legacy BioBuzzAuto and SimpleAuto OpModes. */
+internal object LegacyAutoPoses {
+    private const val FRONT = RobotConstants.CENTER_TO_FRONT_INCHES
+    private const val BACK = RobotConstants.CENTER_TO_BACK_INCHES
+    private const val SIDE = RobotConstants.CENTER_TO_SIDE_INCHES
+
+    val AUDIENCE_START = Field.pose(60.0, BACK, 90.0)
+    val FAR_START = Field.pose(72.0 - 2.0 - SIDE, Field.SIZE - FRONT, 90.0)
+    val LEAVE_AUDIENCE_WALL = Field.pose(56.0, 22.0, 90.0)
+    val LEAVE_FAR_WALL = Field.pose(56.0, 118.0, 90.0)
+    val GARDEN_APPROACH = Field.pose(SIDE + 1.0, 24.0, -90.0)
+    val GARDEN_PICKUP = Field.pose(SIDE + 1.0, FRONT + 1.0, -90.0)
+    val GARDEN_BACK_OFF = Field.pose(20.0, 24.0, -90.0)
+    val SHOOT_AUDIENCE_SIDE = facingOpening(52.0, 16.0, HiveCell.AUDIENCE_SIDE)
+    val SHOOT_FAR_SIDE = facingOpening(52.0, 124.0, HiveCell.FAR_SIDE)
+    const val LANE_X = 28.0
+    val LANE_AUDIENCE_SIDE = Field.pose(LANE_X, 40.0, 90.0)
+    val LANE_FAR_SIDE = Field.pose(LANE_X, 104.0, 90.0)
+    val PARK_MIDDLE = Field.pose(12.5, 98.0, 0.0)
+    val PARK_MIDDLE_LINE_UP = Field.pose(LANE_X, 98.0, 90.0)
+    val PARK_CORNER = Field.pose(12.5, 121.0, 0.0)
+    val PARK_CORNER_LINE_UP = Field.pose(LANE_X, 121.0, 90.0)
+
+    private fun facingOpening(x: Double, y: Double, cell: HiveCell): Pose {
+        val spot = Pose(x, y, 0.0)
+        val opening = Field.openingPosition(Alliance.RED, cell)
+        return Pose(x, y, Field.headingTo(spot, opening))
+    }
+}

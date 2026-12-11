@@ -54,7 +54,7 @@ object RobotConstants {
     // ---------------- Intake and transfer ----------------
     const val INTAKE_POWER = 1.0
     const val EJECT_POWER = -0.8
-    const val TRANSFER_FEED_POWER = 1.0      // pushes POLLEN into the flywheel
+    const val TRANSFER_FEED_POWER = 0.8      // pushes POLLEN into the flywheel
     const val TRANSFER_REVERSE_POWER = -0.6
     // Transfer speed while intaking. Keep 0.0: nothing holds POLLEN back, so any more and they reach the flywheel.
     const val TRANSFER_POWER_WHILE_INTAKING = 0.0
@@ -66,10 +66,10 @@ object RobotConstants {
     // Our own speed control for the flywheel (Flywheel.kt), with speeds in ticks per second:
     //   power = P * error + I * (sum of error * seconds) + D * (change in error per second) + F * target speed
     // F alone should give about the right power: F = 1 / (ticks per second at full power).
-    const val FLYWHEEL_P = 0.005
-    const val FLYWHEEL_I = 0.01
-    const val FLYWHEEL_D = 0.0001
-    const val FLYWHEEL_F = 0.0009
+    const val FLYWHEEL_P = 0.0006
+    const val FLYWHEEL_I = 0.0012
+    const val FLYWHEEL_D = 0.000015
+    const val FLYWHEEL_F = 0.0002
     // ---------------- Hood ----------------
     // A small gear drives a big curved gear on the hood, so only part of the servo range is safe.
     // The safe range is set in tools/Hood.kt (START_POSITION and END_POSITION). These copy it, so the
@@ -92,8 +92,8 @@ object RobotConstants {
     // Positive angles turn the turret to the LEFT (counterclockwise seen from above).
     // Shifted by -110 deg from the old 0.260/0.770 calibration (where -110 deg pointed straight forward):
     // 0.260 + 110 * (0.510 / 180) = 0.572 at 0 deg; turning LEFT (+180 deg) reaches 0.062.
-    const val TURRET_POSITION_AT_0_DEGREES = 0.240
-    const val TURRET_POSITION_AT_CALIBRATION = 0.74  // shooter pointing straight BACK, reached by turning LEFT
+    const val TURRET_POSITION_AT_0_DEGREES = 0.270
+    const val TURRET_POSITION_AT_CALIBRATION = 0.77  // shooter pointing straight BACK, reached by turning LEFT
     const val TURRET_CALIBRATION_DEGREES = -180.0
     // One full turn is 1.02 of the servo range, so the servo cannot quite reach every direction: servo 0 points
     // 35 degrees LEFT, servo 1 points 318 degrees RIGHT (= 42 degrees left). Between 35 and 42 degrees to the
@@ -111,7 +111,7 @@ object RobotConstants {
     // Too high: READY comes before the turret gets there. Too low: READY comes late.
     const val TURRET_DEGREES_PER_SECOND = 135.0
     // Scales the turret servo speed (0.05 to 1.0). 1.0 = full speed (no slowing), 0.5 = 50% speed for testing.
-    const val TURRET_SPEED_SCALE = 0.9
+    const val TURRET_SPEED_SCALE = 1.0
     // Auto-aim points the turret from where the robot WILL be this many seconds from now (from its speed and
     // turn rate), so the turret keeps up while the robot drives and turns instead of trailing behind.
     // Turret trails behind when you turn the robot: make it bigger. Runs ahead or wobbles: smaller. 0 = off.
