@@ -111,7 +111,7 @@ object RobotConstants {
     // Too high: READY comes before the turret gets there. Too low: READY comes late.
     const val TURRET_DEGREES_PER_SECOND = 135.0
     // Scales the turret servo speed (0.05 to 1.0). 1.0 = full speed (no slowing), 0.5 = 50% speed for testing.
-    const val TURRET_SPEED_SCALE = 1.0
+    const val TURRET_SPEED_SCALE = 0.85
     // Auto-aim points the turret from where the robot WILL be this many seconds from now (from its speed and
     // turn rate), so the turret keeps up while the robot drives and turns instead of trailing behind.
     // Turret trails behind when you turn the robot: make it bigger. Runs ahead or wobbles: smaller. 0 = off.
