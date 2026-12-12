@@ -9,6 +9,7 @@ import com.qualcomm.hardware.lynx.LynxModule
 import com.qualcomm.robotcore.eventloop.opmode.OpMode
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp
 import org.firstinspires.ftc.teamcode.RobotConstants
+import org.firstinspires.ftc.teamcode.control.DriveSlewLimiter
 import org.firstinspires.ftc.teamcode.game.Alliance
 import org.firstinspires.ftc.teamcode.game.Field
 import org.firstinspires.ftc.teamcode.game.HiveCell
@@ -29,6 +30,8 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
     private lateinit var shooter: Shooter
     private lateinit var flower: Flower
     private lateinit var hive: HiveTracker
+
+    private val driveLimiter = DriveSlewLimiter()
 
     private var manualAim = false
     private var intakeOn = false
@@ -54,13 +57,16 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
     }
 
     override fun init_loop() {
+        val modelLabel = shooter.shotModel?.let { "MLP (${it.configTag})" } ?: "NONE (manual RPM/hood)"
         telemetry.addData("Alliance", alliance)
+        telemetry.addData("Shot Model", modelLabel)
         telemetry.addLine("Bot should be in your LEFT corner, back on your alliance wall, facing the other alliance wall")
         telemetry.update()
     }
 
     override fun start() {
         lastLoopNanos = System.nanoTime()
+        driveLimiter.reset()
         follower.setPose(Field.cornerPose(alliance))
     }
 
@@ -77,17 +83,23 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
         val pose = follower.pose()
         val velocity = follower.velocity()
 
-        drive(pose)
+        drive(pose, dt)
         controls(dt)
 
-        shooter.rpmOverride = manualRpm
-        shooter.hoodOverride = manualHood
+        val useModel = !manualAim && shooter.hasShotModel
+        if (useModel) {
+            shooter.rpmOverride = null
+            shooter.hoodOverride = null
+        } else {
+            shooter.rpmOverride = manualRpm
+            shooter.hoodOverride = manualHood
+        }
 
         if (manualAim) {
             shooter.aimStraight(RobotConstants.MANUAL_DISTANCE_INCHES)
         } else {
             val aimFrom = poseAhead(pose, velocity, RobotConstants.TURRET_LOOKAHEAD_SECONDS)
-            shooter.aimAt(aimFrom, hive.target())
+            shooter.aimAt(aimFrom, hive.target(), hive.upCell)
         }
 
         intakeAndShoot()
@@ -95,6 +107,7 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
     }
 
     override fun stop() {
+        driveLimiter.reset()
         shooter.isOn = false
         shooter.flywheel.setRpm(0.0)
         intake.stop()
@@ -111,7 +124,7 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
         )
     }
 
-    private fun drive(pose: Pose) {
+    private fun drive(pose: Pose, dt: Double) {
         val forward = -gamepad1.left_stick_y.toDouble()
         val strafe = -gamepad1.left_stick_x.toDouble()
         var turn = -gamepad1.right_stick_x.toDouble()
@@ -127,7 +140,7 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
         val powers = ManualDrive.fieldCentric(
             forward * speed, strafe * speed, turn * speed, pose.heading(), driverHeading
         )
-        follower.manual(powers)
+        follower.manual(driveLimiter.limit(powers, dt))
     }
 
     private fun controls(dt: Double) {
@@ -141,12 +154,21 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
             intakeOn = !intakeOn
         }
 
-        // Gamepad 1 dpad up / down: manually adjust flywheel RPM (+/- 50).
+        // Gamepad 1 dpad up / down: adjust flywheel RPM (+/- 50), as trim in MLP mode or direct in manual mode.
+        val useModel = !manualAim && shooter.hasShotModel
         if (gamepad1.dpadUpWasPressed()) {
-            manualRpm = (manualRpm + 50.0).coerceIn(0.0, RobotConstants.SET_MAX_RPM)
+            if (useModel) {
+                shooter.rpmOffset += 50.0
+            } else {
+                manualRpm = (manualRpm + 50.0).coerceIn(0.0, RobotConstants.SET_MAX_RPM)
+            }
         }
         if (gamepad1.dpadDownWasPressed()) {
-            manualRpm = (manualRpm - 50.0).coerceIn(0.0, RobotConstants.SET_MAX_RPM)
+            if (useModel) {
+                shooter.rpmOffset -= 50.0
+            } else {
+                manualRpm = (manualRpm - 50.0).coerceIn(0.0, RobotConstants.SET_MAX_RPM)
+            }
         }
 
         // Gamepad 1 & 2 triangle: flip flower servo.
@@ -164,6 +186,10 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
         if (gamepad2.circleWasPressed()) {
             manualAim = !manualAim
             if (manualAim) {
+                if (shooter.hasShotModel) {
+                    manualRpm = (shooter.setting.flywheelRpm + shooter.rpmOffset).coerceIn(0.0, RobotConstants.SET_MAX_RPM)
+                    manualHood = shooter.hood.position
+                }
                 shooter.turretTrimDegrees = shooter.turret.angleDegrees
                 gamepad2.rumbleBlips(2)
             } else {
@@ -180,12 +206,20 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
             hive.upCell = cellOnLeft.other()
         }
 
-        // Gamepad 2 dpad up / down: increase / decrease hood angle.
+        // Gamepad 2 dpad up / down: adjust hood angle (+/- 0.05), as trim in MLP mode or direct in manual mode.
         if (gamepad2.dpadUpWasPressed()) {
-            manualHood = (manualHood + 0.1).coerceIn(RobotConstants.HOOD_MIN_POSITION, RobotConstants.HOOD_MAX_POSITION)
+            if (useModel) {
+                shooter.hoodOffset += 0.05
+            } else {
+                manualHood = (manualHood + 0.05).coerceIn(RobotConstants.HOOD_MIN_POSITION, RobotConstants.HOOD_MAX_POSITION)
+            }
         }
         if (gamepad2.dpadDownWasPressed()) {
-            manualHood = (manualHood - 0.1).coerceIn(RobotConstants.HOOD_MIN_POSITION, RobotConstants.HOOD_MAX_POSITION)
+            if (useModel) {
+                shooter.hoodOffset -= 0.05
+            } else {
+                manualHood = (manualHood - 0.05).coerceIn(RobotConstants.HOOD_MIN_POSITION, RobotConstants.HOOD_MAX_POSITION)
+            }
         }
 
         // Gamepad 2 bumpers (hold): smoothly turn turret left / right.
@@ -228,15 +262,23 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
         }
         val cellSide = if (hive.upCell == cellOnLeft) "LEFT" else "RIGHT"
 
-        telemetry.addData("Shooter", shooterStatus)
+        val shotSource = when {
+            manualAim || !shooter.hasShotModel -> "MANUAL"
+            shooter.usingShotModel -> "MLP"
+            else -> "TABLE"
+        }
+        val wantedRpm = shooter.rpmOverride ?: (shooter.setting.flywheelRpm + shooter.rpmOffset)
+
+        telemetry.addData("Shooter", "$shooterStatus [$shotSource]")
         telemetry.addData("Intake", if (intakeOn) "ON" else "OFF")
         telemetry.addData("Flower", "%.2f".format(flower.position))
         telemetry.addData("Target", "$cellSide CELL")
         telemetry.addData(
             "Aim",
-            "%s | %.0f in | turret %.0f deg (trim %+.0f)".format(
+            "%s | %.0f in (%.0f deg) | turret %.0f deg (trim %+.0f)".format(
                 if (manualAim) "MANUAL" else "AUTO",
                 shooter.distance,
+                shooter.offAxisDegrees,
                 shooter.turret.angleDegrees,
                 shooter.turretTrimDegrees
             )
@@ -245,9 +287,9 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
             "Flywheel",
             "%.0f / %.0f rpm (%s) | hood %.2f".format(
                 shooter.flywheel.currentRpm(),
-                manualRpm,
+                wantedRpm,
                 if (shooter.isOn) "ON" else "OFF",
-                manualHood
+                shooter.hood.position
             )
         )
         telemetry.addData(

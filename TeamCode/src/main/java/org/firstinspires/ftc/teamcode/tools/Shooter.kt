@@ -3,7 +3,9 @@ package org.firstinspires.ftc.teamcode.tools
 import com.pedropathing.math.Pose
 import com.pedropathing.utils.Angle
 import com.qualcomm.robotcore.hardware.HardwareMap
+import org.firstinspires.ftc.teamcode.RobotConstants
 import org.firstinspires.ftc.teamcode.game.Field
+import org.firstinspires.ftc.teamcode.game.HiveCell
 import org.firstinspires.ftc.teamcode.game.ShotFeatures
 
 /**
@@ -20,6 +22,17 @@ class Shooter(hardwareMap: HardwareMap) {
     val flywheel = Flywheel(hardwareMap)
     val hood = Hood(hardwareMap)
     val turret = Turret(hardwareMap)
+
+    /** Trained MLP shot model loaded from `model_weights.json`, or null to use [ShotTable]. */
+    var shotModel: ShotModel? = if (RobotConstants.USE_SHOT_MODEL) ShotModel.tryLoadDefault(hardwareMap) else null
+
+    /** True if a trained [ShotModel] is loaded. */
+    val hasShotModel: Boolean
+        get() = shotModel != null
+
+    /** True if the last shot lookup used the MLP (false if using [ShotTable] or out-of-domain fallback). */
+    val usingShotModel: Boolean
+        get() = shotModel?.lastUsedModel == true
 
     /** The flywheel only spins when this is true. */
     var isOn = false
@@ -41,6 +54,10 @@ class Shooter(hardwareMap: HardwareMap) {
     var distance = 0.0
         private set
 
+    /** Angle around the side of the CELL opening (degrees), from the last aim. */
+    var offAxisDegrees = 0.0
+        private set
+
     /** Where the turret wants to point (degrees), before the turret limits. */
     var wantedTurretAngle = 0.0
         private set
@@ -52,11 +69,14 @@ class Shooter(hardwareMap: HardwareMap) {
     /**
      * Aim at a CELL's opening from where the robot is now. Call this every loop.
      * (When shooting on the move, target can be a "lead" point next to the opening.)
+     * Pass [cell] so [shotModel] can compute exact `off_axis_deg`.
      * Works from anywhere on the field: it does NOT check which side of the CELL the robot is on.
      */
-    fun aimAt(robotPose: Pose, target: Pose) {
+    fun aimAt(robotPose: Pose, target: Pose, cell: HiveCell? = null) {
+        val turretSpot = ShotFeatures.turretPosition(robotPose)
         pointTurretAt(robotPose, target)
-        useDistance(distance)
+        offAxisDegrees = if (cell != null) ShotFeatures.offAxisDegrees(turretSpot, target, cell) else 0.0
+        useDistance(distance, offAxisDegrees)
     }
 
     /** Manual mode: point the turret straight ahead and shoot as if the target is this far away. */
@@ -64,7 +84,8 @@ class Shooter(hardwareMap: HardwareMap) {
         wantedTurretAngle = turretTrimDegrees
         turret.setAngle(wantedTurretAngle)
         distance = distanceInches
-        useDistance(distance)
+        offAxisDegrees = 0.0
+        useDistance(distance, offAxisDegrees)
     }
 
     /** Only points the turret at the target (and measures the distance). Does not touch the flywheel or hood. */
@@ -106,8 +127,14 @@ class Shooter(hardwareMap: HardwareMap) {
         return "READY"
     }
 
-    private fun useDistance(distanceInches: Double) {
-        setting = ShotTable.lookUp(distanceInches + distanceTrimInches)
+    private fun useDistance(distanceInches: Double, offAxisDeg: Double) {
+        val effectiveDistance = distanceInches + distanceTrimInches
+        val model = shotModel
+        setting = if (model != null) {
+            model.predict(effectiveDistance, offAxisDeg)
+        } else {
+            ShotTable.lookUp(effectiveDistance)
+        }
         hood.setPosition(hoodOverride ?: (setting.hoodPosition + hoodOffset))
         if (isOn) {
             flywheel.setRpm(rpmOverride ?: (setting.flywheelRpm + rpmOffset))

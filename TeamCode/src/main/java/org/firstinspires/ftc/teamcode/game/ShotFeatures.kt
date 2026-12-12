@@ -46,11 +46,7 @@ data class ShotFeatures(
             val leftX = -towardY
             val leftY = towardX
 
-            // The opening of an AUDIENCE_SIDE CELL faces the audience (-y), a FAR_SIDE one the far wall (+y).
-            // We shoot toward the opening from in front of it, so "straight in" points the other way.
-            val straightInHeading = if (cell == HiveCell.AUDIENCE_SIDE) Math.PI / 2 else -Math.PI / 2
-            val shotHeading = Field.headingTo(turret, target)
-            val offAxis = abs(Math.toDegrees(Angle.normalizeSigned(shotHeading - straightInHeading)))
+            val offAxis = offAxisDegrees(turret, target, cell)
 
             return ShotFeatures(
                 distanceInches = distance,
@@ -59,6 +55,15 @@ data class ShotFeatures(
                 turnDegreesPerSecond = Math.toDegrees(velocity.omega),
                 offAxisDegrees = offAxis,
             )
+        }
+
+        /** How far around the side of the CELL opening we are, in degrees (0 = straight in front). */
+        fun offAxisDegrees(turret: Pose, target: Pose, cell: HiveCell): Double {
+            // The opening of an AUDIENCE_SIDE CELL faces the audience (-y), a FAR_SIDE one the far wall (+y).
+            // We shoot toward the opening from in front of it, so "straight in" points the other way.
+            val straightInHeading = if (cell == HiveCell.AUDIENCE_SIDE) Math.PI / 2 else -Math.PI / 2
+            val shotHeading = Field.headingTo(turret, target)
+            return abs(Math.toDegrees(Angle.normalizeSigned(shotHeading - straightInHeading)))
         }
 
         /** Where the turret's center of rotation is on the field. */
