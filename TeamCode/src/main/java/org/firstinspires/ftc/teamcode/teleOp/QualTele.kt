@@ -18,6 +18,7 @@ import org.firstinspires.ftc.teamcode.pedro.Constants
 import org.firstinspires.ftc.teamcode.tools.Flower
 import org.firstinspires.ftc.teamcode.tools.Hood
 import org.firstinspires.ftc.teamcode.tools.Intake
+import org.firstinspires.ftc.teamcode.tools.PacedFeeder
 import org.firstinspires.ftc.teamcode.tools.Shooter
 import org.firstinspires.ftc.teamcode.tools.Transfer
 import kotlin.math.PI
@@ -32,6 +33,7 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
     private lateinit var hive: HiveTracker
 
     private val driveLimiter = DriveSlewLimiter()
+    private val pacedFeeder = PacedFeeder()
 
     private var manualAim = false
     private var intakeOn = false
@@ -57,7 +59,7 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
     }
 
     override fun init_loop() {
-        val modelLabel = shooter.shotModel?.let { "MLP (${it.configTag})" } ?: "NONE (manual RPM/hood)"
+        val modelLabel = shooter.shotModel?.let { "MLP (${it.configTag}, ${it.mlp.inputSize}-in)" } ?: "NONE (manual RPM/hood)"
         telemetry.addData("Alliance", alliance)
         telemetry.addData("Shot Model", modelLabel)
         telemetry.addLine("Bot should be in your LEFT corner, back on your alliance wall, facing the other alliance wall")
@@ -67,6 +69,7 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
     override fun start() {
         lastLoopNanos = System.nanoTime()
         driveLimiter.reset()
+        pacedFeeder.reset()
         follower.setPose(Field.cornerPose(alliance))
     }
 
@@ -95,6 +98,11 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
             shooter.hoodOverride = manualHood
         }
 
+        // Freeze MLP RPM & hood prediction while actively shooting so battery sag does not shift them mid-burst.
+        val outtake = gamepad1.left_trigger_pressed
+        val shootHeld = (gamepad1.cross || gamepad2.cross) && !outtake
+        shooter.lockSetting = shootHeld && shooter.isOn
+
         if (manualAim) {
             shooter.aimStraight(RobotConstants.MANUAL_DISTANCE_INCHES)
         } else {
@@ -108,6 +116,7 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
 
     override fun stop() {
         driveLimiter.reset()
+        pacedFeeder.reset()
         shooter.isOn = false
         shooter.flywheel.setRpm(0.0)
         intake.stop()
@@ -236,13 +245,17 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
 
     private fun intakeAndShoot() {
         val outtake = gamepad1.left_trigger_pressed
-        val shoot = gamepad1.cross || gamepad2.cross
+        val shoot = (gamepad1.cross || gamepad2.cross) && !outtake
+        val pacedShooting = pacedFeeder.update(shoot, shooter, intake, transfer)
 
         if (outtake) {
             intakeOn = false
             intake.eject()
             transfer.reverse()
+        } else if (pacedShooting) {
+            // One-ball-at-a-time shooting handled by pacedFeeder (reverse pulse + flywheel recovery).
         } else if (shoot) {
+            // Flywheel is off: still allow direct feed when cross is held.
             intake.intake()
             transfer.feed()
         } else if (intakeOn) {
@@ -269,7 +282,8 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
         }
         val wantedRpm = shooter.rpmOverride ?: (shooter.setting.flywheelRpm + shooter.rpmOffset)
 
-        telemetry.addData("Shooter", "$shooterStatus [$shotSource]")
+        val feederTag = if (pacedFeeder.state != PacedFeeder.State.IDLE) " | ${pacedFeeder.state}" else ""
+        telemetry.addData("Shooter", "$shooterStatus [$shotSource]$feederTag")
         telemetry.addData("Intake", if (intakeOn) "ON" else "OFF")
         telemetry.addData("Flower", "%.2f".format(flower.position))
         telemetry.addData("Target", "$cellSide CELL")
@@ -294,7 +308,9 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
         )
         telemetry.addData(
             "Pose",
-            "x %.1f  y %.1f  h %.0f".format(pose.x(), pose.y(), Math.toDegrees(pose.heading()))
+            "x %.1f  y %.1f  h %.0f | battery %.1f V".format(
+                pose.x(), pose.y(), Math.toDegrees(pose.heading()), shooter.battery.volts
+            )
         )
         telemetry.update()
     }

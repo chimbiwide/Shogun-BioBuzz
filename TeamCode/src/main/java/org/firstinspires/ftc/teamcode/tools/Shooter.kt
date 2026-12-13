@@ -7,6 +7,7 @@ import org.firstinspires.ftc.teamcode.RobotConstants
 import org.firstinspires.ftc.teamcode.game.Field
 import org.firstinspires.ftc.teamcode.game.HiveCell
 import org.firstinspires.ftc.teamcode.game.ShotFeatures
+import kotlin.math.abs
 
 /**
  * Everything that launches POLLEN: flywheel + hood + turret.
@@ -22,6 +23,7 @@ class Shooter(hardwareMap: HardwareMap) {
     val flywheel = Flywheel(hardwareMap)
     val hood = Hood(hardwareMap)
     val turret = Turret(hardwareMap)
+    val battery = Battery(hardwareMap)
 
     /** Trained MLP shot model loaded from `model_weights.json`, or null to use [ShotTable]. */
     var shotModel: ShotModel? = if (RobotConstants.USE_SHOT_MODEL) ShotModel.tryLoadDefault(hardwareMap) else null
@@ -36,6 +38,14 @@ class Shooter(hardwareMap: HardwareMap) {
 
     /** The flywheel only spins when this is true. */
     var isOn = false
+
+    /**
+     * When true (e.g. while shooting a burst), freezes [setting] (RPM & hood prediction) so
+     * voltage sag or small pose noise mid-burst does not shift target RPM or twitch the hood.
+     */
+    var lockSetting = false
+
+    private var hasSetting = false
 
     // Small fixes the operator can make during a match.
     var distanceTrimInches = 0.0    // more = shoot as if the target were farther away
@@ -69,23 +79,24 @@ class Shooter(hardwareMap: HardwareMap) {
     /**
      * Aim at a CELL's opening from where the robot is now. Call this every loop.
      * (When shooting on the move, target can be a "lead" point next to the opening.)
-     * Pass [cell] so [shotModel] can compute exact `off_axis_deg`.
+     * Pass [cell] so [shotModel] can compute exact `off_axis_deg`, and optionally [batteryVolts]
+     * (otherwise [battery] is polled at 4 Hz automatically).
      * Works from anywhere on the field: it does NOT check which side of the CELL the robot is on.
      */
-    fun aimAt(robotPose: Pose, target: Pose, cell: HiveCell? = null) {
+    fun aimAt(robotPose: Pose, target: Pose, cell: HiveCell? = null, batteryVolts: Double = Double.NaN) {
         val turretSpot = ShotFeatures.turretPosition(robotPose)
         pointTurretAt(robotPose, target)
         offAxisDegrees = if (cell != null) ShotFeatures.offAxisDegrees(turretSpot, target, cell) else 0.0
-        useDistance(distance, offAxisDegrees)
+        useDistance(distance, offAxisDegrees, batteryVolts)
     }
 
     /** Manual mode: point the turret straight ahead and shoot as if the target is this far away. */
-    fun aimStraight(distanceInches: Double) {
+    fun aimStraight(distanceInches: Double, batteryVolts: Double = Double.NaN) {
         wantedTurretAngle = turretTrimDegrees
         turret.setAngle(wantedTurretAngle)
         distance = distanceInches
         offAxisDegrees = 0.0
-        useDistance(distance, offAxisDegrees)
+        useDistance(distance, offAxisDegrees, batteryVolts)
     }
 
     /** Only points the turret at the target (and measures the distance). Does not touch the flywheel or hood. */
@@ -127,13 +138,43 @@ class Shooter(hardwareMap: HardwareMap) {
         return "READY"
     }
 
-    private fun useDistance(distanceInches: Double, offAxisDeg: Double) {
-        val effectiveDistance = distanceInches + distanceTrimInches
-        val model = shotModel
-        setting = if (model != null) {
-            model.predict(effectiveDistance, offAxisDeg)
-        } else {
-            ShotTable.lookUp(effectiveDistance)
+    /** Clears the deadband latch so the next aim loop snaps straight to the exact predicted RPM & hood. */
+    fun resetSettingDeadband() {
+        hasSetting = false
+    }
+
+    private fun useDistance(distanceInches: Double, offAxisDeg: Double, batteryVolts: Double) {
+        if (!lockSetting || !hasSetting) {
+            val volts = if (batteryVolts.isFinite()) {
+                batteryVolts
+            } else {
+                battery.update()
+                battery.volts
+            }
+            val effectiveDistance = distanceInches + distanceTrimInches
+            val model = shotModel
+            val predicted = if (model != null) {
+                model.predict(effectiveDistance, offAxisDeg, volts)
+            } else {
+                ShotTable.lookUp(effectiveDistance)
+            }
+
+            if (!hasSetting) {
+                setting = predicted
+                hasSetting = true
+            } else {
+                val nextRpm = if (abs(predicted.flywheelRpm - setting.flywheelRpm) >= RobotConstants.SHOOTER_RPM_DEADBAND) {
+                    predicted.flywheelRpm
+                } else {
+                    setting.flywheelRpm
+                }
+                val nextHood = if (abs(predicted.hoodPosition - setting.hoodPosition) >= RobotConstants.SHOOTER_HOOD_DEADBAND) {
+                    predicted.hoodPosition
+                } else {
+                    setting.hoodPosition
+                }
+                setting = ShotSetting(effectiveDistance, nextRpm, nextHood)
+            }
         }
         hood.setPosition(hoodOverride ?: (setting.hoodPosition + hoodOffset))
         if (isOn) {

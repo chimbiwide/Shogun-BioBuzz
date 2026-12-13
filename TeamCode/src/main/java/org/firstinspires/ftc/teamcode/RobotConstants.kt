@@ -43,7 +43,8 @@ object RobotConstants {
     // Intake and transfer
     const val INTAKE_POWER = 1.0
     const val EJECT_POWER = -0.8
-    const val TRANSFER_FEED_POWER = 0.8
+    const val TRANSFER_FEED_POWER = 0.9
+    const val TRANSFER_AUTO_FEED_POWER = 0.9
     const val TRANSFER_REVERSE_POWER = -0.6
     const val TRANSFER_POWER_WHILE_INTAKING = 0.0
 
@@ -51,7 +52,8 @@ object RobotConstants {
     const val FLYWHEEL_REVERSED = true
     const val FLYWHEEL_TICKS_PER_REV = 28.0
     const val FLYWHEEL_RPM_TOLERANCE = 100.0
-    const val FLYWHEEL_P = 0.0006
+    // const val FLYWHEEL_P = 0.0006
+    const val FLYWHEEL_P = 0.00045
     const val FLYWHEEL_I = 0.0012
     const val FLYWHEEL_D = 0.000015
     const val FLYWHEEL_F = 0.0002
@@ -79,6 +81,8 @@ object RobotConstants {
 
     // Shooting
     const val USE_SHOT_MODEL = true
+    const val SHOOTER_RPM_DEADBAND = 25.0
+    const val SHOOTER_HOOD_DEADBAND = 0.01
     val SHOT_TABLE = listOf(
         ShotSetting(24.0, 800.0, 0.46),
         ShotSetting(36.0, 1000.0, 0.47),
@@ -152,7 +156,14 @@ object RobotConstants {
     const val SET_MAX_RPM = 6000.0
 
     // Autonomous
-    const val AUTO_SLOW_SPEED = 0.4
-    const val AUTO_PATH_TIMEOUT_SECONDS = 5.0
+    const val AUTO_SLOW_SPEED = 0.3
+    const val AUTO_PATH_TIMEOUT_SECONDS = 4.0
+    const val AUTO_SLOW_PATH_TIMEOUT_SECONDS = 6.0
     const val AUTO_GARDEN_INTAKE_SECONDS = 1.5
+    const val AUTO_SHOOT_BALLS = 4
+    const val AUTO_SHOT_FEED_TIMEOUT_SECONDS = 2.0
+    const val AUTO_SHOT_REVERSE_PULSE_SECONDS = 0.13
+    const val AUTO_SHOT_MIN_RECOVERY_SECONDS = 0.5
+    const val AUTO_SHOT_RECOVERY_TIMEOUT_SECONDS = 2.5
+    const val AUTO_SHOT_AT_SPEED_SETTLE_SECONDS = 0.35
 }

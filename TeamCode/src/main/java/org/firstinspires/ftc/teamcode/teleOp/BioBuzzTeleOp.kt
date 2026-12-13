@@ -229,9 +229,9 @@ abstract class BioBuzzTeleOp(private val alliance: Alliance) : OpMode() {
             aimPoint = ShotFeatures.leadPoint(target, pose, velocity, flightSeconds)
         }
         if (manualMode) {
-            shooter.aimStraight(RobotConstants.MANUAL_DISTANCE_INCHES)
+            shooter.aimStraight(RobotConstants.MANUAL_DISTANCE_INCHES, battery.volts)
         } else {
-            shooter.aimAt(pose, aimPoint)
+            shooter.aimAt(pose, aimPoint, hive.upCell, battery.volts)
         }
         intakeAndShoot()
 

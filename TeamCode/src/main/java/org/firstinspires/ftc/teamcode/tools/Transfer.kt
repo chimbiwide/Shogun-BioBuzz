@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.tools
 
+import com.qualcomm.robotcore.hardware.DcMotor
 import com.qualcomm.robotcore.hardware.DcMotorSimple
 import com.qualcomm.robotcore.hardware.HardwareMap
 import org.firstinspires.ftc.teamcode.RobotConstants
@@ -11,12 +12,16 @@ class Transfer(
     direction: DcMotorSimple.Direction = DcMotorSimple.Direction.REVERSE
 ) : motor(hardwareMap, name, direction) {
 
-    fun feed() {
-        run(RobotConstants.TRANSFER_FEED_POWER)
+    init {
+        motor.zeroPowerBehavior = DcMotor.ZeroPowerBehavior.BRAKE
     }
 
-    fun reverse() {
-        run(RobotConstants.TRANSFER_REVERSE_POWER)
+    fun feed(power: Double = RobotConstants.TRANSFER_FEED_POWER) {
+        run(power)
+    }
+
+    fun reverse(power: Double = RobotConstants.TRANSFER_REVERSE_POWER) {
+        run(power)
     }
 
     fun whileIntaking() {

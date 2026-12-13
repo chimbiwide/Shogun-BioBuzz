@@ -6,6 +6,7 @@ import com.pedropathing.math.Pose
 import com.qualcomm.hardware.lynx.LynxModule
 import com.qualcomm.robotcore.eventloop.opmode.OpMode
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp
+import com.qualcomm.robotcore.hardware.Servo
 import org.firstinspires.ftc.teamcode.RobotConstants
 import org.firstinspires.ftc.teamcode.pedro.Constants
 import org.firstinspires.ftc.teamcode.tools.Intake
@@ -19,6 +20,7 @@ class testTele : OpMode() {
     private lateinit var intake: Intake
     private lateinit var transfer: Transfer
     private lateinit var shooter: Shooter
+    private lateinit var flowerServo: Servo
     private var rpm: Double = 0.0
     private var turretPos = RobotConstants.TURRET_POSITION_AT_0_DEGREES   // start pointing straight forward
     private var hoodPos = 0.9
@@ -31,10 +33,12 @@ class testTele : OpMode() {
         intake = Intake(hardwareMap)
         transfer = Transfer(hardwareMap)
         shooter = Shooter(hardwareMap)
+        flowerServo = hardwareMap.get(Servo::class.java, RobotConstants.FLOWER_SERVO)
     }
 
     override fun start() {
-       follower.setPose(Pose.zero())
+        follower.setPose(Pose.zero())
+        flowerServo.position = 0.0
     }
 
     override fun loop() {
@@ -134,6 +138,7 @@ class testTele : OpMode() {
         )
         // What the code thinks this servo position points at (0 = forward, -90 = right, -180 = back, -270 = left).
         telemetry.addData("Turret Pos", "%.3f  = %.0f deg (code)".format(turretPos, shooter.turret.positionToAngle(turretPos)))
+        telemetry.addData("Flower Pos", "%.2f".format(flowerServo.position))
         telemetry.update()
     }
 }

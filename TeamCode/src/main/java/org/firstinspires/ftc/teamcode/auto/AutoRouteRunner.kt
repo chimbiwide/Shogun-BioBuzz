@@ -38,8 +38,9 @@ class AutoRouteRunner(
             val stepPose = step.pose
             if (stepPose != null) {
                 val target = Field.forAlliance(stepPose, robot.alliance)
+                val precise = step.action != AutoAction.NONE
                 robot.status = "step ${index + 1}/${steps.size}: driving"
-                navigator.driveTo(target, step.slow, step.intakeWhileDriving)
+                navigator.driveTo(target, step.slow, step.intakeWhileDriving, precise = precise)
             }
 
             robot.status = "step ${index + 1}/${steps.size}: ${step.action::class.simpleName}"

@@ -11,12 +11,13 @@ import java.io.File
 /**
  * Shooter MLP inference matching `../shot-model/train.py`.
  *
- * Architecture: `2 -> 16 (tanh) -> 16 (tanh) -> 2 (linear)`
- * Inputs:  `[distance_in, off_axis_deg]`
+ * Architecture: `3 -> 16 (tanh) -> 16 (tanh) -> 2 (linear)` (also supports legacy 2-input models)
+ * Inputs:  `[distance_in, off_axis_deg, battery_v]`
  * Outputs: `[launch_rpm, hood_pos]`
  *
- * Clamps predictions to safe hardware/model limits and falls back to [ShotTable] whenever
- * inputs are outside the trained [domain] or an output is non-finite.
+ * Clamps battery voltage into the trained battery domain (so a freshly charged battery still uses
+ * the MLP instead of falling back to [ShotTable]), clamps outputs to safe hardware/model limits,
+ * and falls back to [ShotTable] whenever distance/off-axis are outside [domain] or an output is non-finite.
  */
 class ShotModel(
     val mlp: Mlp,
@@ -29,10 +30,16 @@ class ShotModel(
         val distanceMaxIn: Double = 130.0,
         val offAxisMinDeg: Double = 0.0,
         val offAxisMaxDeg: Double = 90.0,
+        val batteryMinV: Double = 5.0,
+        val batteryMaxV: Double = 16.0,
     ) {
         fun contains(distanceInches: Double, offAxisDegrees: Double): Boolean {
             return distanceInches in distanceMinIn..distanceMaxIn &&
                 offAxisDegrees in offAxisMinDeg..offAxisMaxDeg
+        }
+
+        fun clampBattery(batteryVolts: Double): Double {
+            return batteryVolts.coerceIn(batteryMinV, batteryMaxV)
         }
     }
 
@@ -43,12 +50,16 @@ class ShotModel(
         val hoodMax: Double = RobotConstants.HOOD_MAX_POSITION,
     )
 
-    private val inputBuffer = DoubleArray(2)
+    private val inputBuffer = DoubleArray(mlp.inputSize)
     private val outputBuffer = DoubleArray(2)
 
+    /** True when this model expects `battery_v` as its 3rd input. */
+    val usesBattery: Boolean
+        get() = mlp.inputSize >= 3
+
     init {
-        require(mlp.inputSize == 2) {
-            "ShotModel expects 2 inputs [distance_in, off_axis_deg], got ${mlp.inputSize}"
+        require(mlp.inputSize == 2 || mlp.inputSize == 3) {
+            "ShotModel expects 2 or 3 inputs [distance_in, off_axis_deg(, battery_v)], got ${mlp.inputSize}"
         }
         require(mlp.outputSize == 2) {
             "ShotModel expects 2 outputs [launch_rpm, hood_pos], got ${mlp.outputSize}"
@@ -65,16 +76,20 @@ class ShotModel(
             domain.contains(distanceInches, offAxisDegrees)
     }
 
-    /** Predicts `(flywheelRpm, hoodPosition)` for [features], falling back to [ShotTable] if out of domain. */
-    fun predict(features: ShotFeatures): ShotSetting {
-        return predict(features.distanceInches, features.offAxisDegrees)
+    /** Predicts `(flywheelRpm, hoodPosition)` for [features] and [batteryVolts], falling back to [ShotTable] if out of domain. */
+    fun predict(features: ShotFeatures, batteryVolts: Double = DEFAULT_BATTERY_VOLTS): ShotSetting {
+        return predict(features.distanceInches, features.offAxisDegrees, batteryVolts)
     }
 
     /**
-     * Runs the forward pass on `[distanceInches, offAxisDegrees]`, clamps to safe limits,
-     * and falls back to [ShotTable.lookUp] if out of [domain] or non-finite.
+     * Runs the forward pass on `[distanceInches, offAxisDegrees, batteryVolts]`, clamps to safe limits,
+     * and falls back to [ShotTable.lookUp] if distance/off-axis are out of [domain] or output is non-finite.
      */
-    fun predict(distanceInches: Double, offAxisDegrees: Double): ShotSetting {
+    fun predict(
+        distanceInches: Double,
+        offAxisDegrees: Double,
+        batteryVolts: Double = DEFAULT_BATTERY_VOLTS,
+    ): ShotSetting {
         if (!isInDomain(distanceInches, offAxisDegrees)) {
             lastUsedModel = false
             return ShotTable.lookUp(distanceInches)
@@ -82,6 +97,14 @@ class ShotModel(
 
         inputBuffer[0] = distanceInches
         inputBuffer[1] = offAxisDegrees
+        if (usesBattery) {
+            val rawBattery = if (batteryVolts.isFinite() && batteryVolts > 0.0) {
+                batteryVolts
+            } else {
+                mlp.inputScaler?.mean?.getOrNull(2) ?: DEFAULT_BATTERY_VOLTS
+            }
+            inputBuffer[2] = domain.clampBattery(rawBattery)
+        }
         mlp.forward(inputBuffer, outputBuffer)
 
         val rawRpm = outputBuffer[0]
@@ -104,6 +127,7 @@ class ShotModel(
 
     companion object {
         const val DEFAULT_FILE_NAME = "model_weights.json"
+        const val DEFAULT_BATTERY_VOLTS = 12.0
 
         /** Default file location on the Control Hub: `/sdcard/FIRST/data/model_weights.json`. */
         fun defaultFile(): File = File(AppUtil.ROBOT_DATA_DIR, DEFAULT_FILE_NAME)
@@ -120,6 +144,8 @@ class ShotModel(
                     distanceMaxIn = domainObj.getDouble("distance_max_in"),
                     offAxisMinDeg = domainObj.getDouble("off_axis_min_deg"),
                     offAxisMaxDeg = domainObj.getDouble("off_axis_max_deg"),
+                    batteryMinV = domainObj.optDouble("battery_min_v", 5.0),
+                    batteryMaxV = domainObj.optDouble("battery_max_v", 16.0),
                 )
             } else {
                 Domain()

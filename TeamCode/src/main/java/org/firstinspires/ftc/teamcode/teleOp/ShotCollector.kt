@@ -22,6 +22,7 @@ import org.firstinspires.ftc.teamcode.pedro.Constants
 import org.firstinspires.ftc.teamcode.tools.Battery
 import org.firstinspires.ftc.teamcode.tools.Hood
 import org.firstinspires.ftc.teamcode.tools.Intake
+import org.firstinspires.ftc.teamcode.tools.PacedFeeder
 import org.firstinspires.ftc.teamcode.tools.Shooter
 import org.firstinspires.ftc.teamcode.tools.Transfer
 import java.io.File
@@ -32,9 +33,11 @@ import kotlin.math.abs
  * Controls match QualTele as closely as possible.
  *
  * Workflow:
- *   1. Drive to a spot and stop. Dial in RPM and hood.
- *   2. Hold cross (gamepad 1 OR gamepad 2) to shoot all 4 POLLEN.
- *      Feeds immediately and snapshots distance, RPM and hood when feeding starts.
+ *   1. Drive to a spot and stop. If a trained MLP (model_weights.json) is loaded, RPM & hood
+ *      start at the MLP prediction; refine them with g1 dpad up/down or g2 sticks, press g2 SHARE
+ *      to reset trims back to the raw MLP prediction, or g1 triangle to toggle MLP / MANUAL.
+ *   2. Hold cross (gamepad 1 OR gamepad 2) to shoot all 4 POLLEN one at a time (PacedFeeder).
+ *      Snapshots distance, off-axis, battery, RPM and hood when ball 1 begins feeding.
  *   3. Press ONE score button on gamepad 2 for how many of the 4 went in (0..4):
  *        dpad down = 0/4   dpad left = 1/4   dpad up = 2/4   dpad right = 3/4   triangle = 4/4
  *      Press another score button before the next burst to fix a misclick, or circle to discard.
@@ -72,6 +75,7 @@ class ShotCollector : OpMode() {
 
     private val clock = ElapsedTime()
     private val rpmStick = StickSteps()
+    private val pacedFeeder = PacedFeeder()
     private var lastLoopNanos = 0L
 
     // RED drivers look toward +x and have FAR_SIDE on their left, AUDIENCE_SIDE on their right.
@@ -79,6 +83,7 @@ class ShotCollector : OpMode() {
     private var targetCell = HiveCell.AUDIENCE_SIDE
 
     private var intakeOn = false
+    private var useMlp = true
     private var manualRpm = 1500.0
     private var manualHood = Hood.START_POSITION
 
@@ -105,6 +110,8 @@ class ShotCollector : OpMode() {
     }
 
     override fun init_loop() {
+        val modelLabel = shooter.shotModel?.let { "MLP (${it.configTag}, ${it.mlp.inputSize}-in)" } ?: "NONE (manual RPM/hood)"
+        telemetry.addData("Shot Model", modelLabel)
         telemetry.addLine("Put the robot in RED's LEFT corner (back on RED wall, left side on FAR wall), facing BLUE.")
         telemetry.addLine("Load 4 POLLEN. Shoot all 4, then log how many went in (0..4) on gamepad 2.")
         telemetry.update()
@@ -112,6 +119,7 @@ class ShotCollector : OpMode() {
 
     override fun start() {
         clock.reset()
+        pacedFeeder.reset()
         lastLoopNanos = System.nanoTime()
         follower.setPose(Field.cornerPose(Alliance.RED))
         val file = CsvFile(File(AppUtil.ROBOT_DATA_DIR, "shots"), "groups_Shot-Collector", COLUMNS)
@@ -136,17 +144,30 @@ class ShotCollector : OpMode() {
         drive(pose)
         controls(dt)
 
-        // Stationary auto-aim straight at the CELL opening (no velocity lead), with manual RPM & hood.
+        // Stationary auto-aim straight at the CELL opening (no velocity lead).
+        // Uses MLP prediction (+ operator trims) when loaded & enabled, otherwise manual RPM & hood.
+        // Freeze MLP RPM & hood prediction while shooting so battery sag does not shift them mid-burst.
+        val outtake = gamepad1.left_trigger_pressed || gamepad2.left_trigger_pressed
+        val shootHeld = (gamepad1.cross || gamepad2.cross) && !outtake
+        shooter.lockSetting = shootHeld && shooter.isOn
+
+        val useModel = useMlp && shooter.hasShotModel
+        if (useModel) {
+            shooter.rpmOverride = null
+            shooter.hoodOverride = null
+        } else {
+            shooter.rpmOverride = manualRpm
+            shooter.hoodOverride = manualHood
+        }
         val target = Field.openingPosition(Alliance.RED, targetCell)
-        shooter.rpmOverride = manualRpm
-        shooter.hoodOverride = manualHood
-        shooter.aimAt(pose, target)
+        shooter.aimAt(pose, target, targetCell, battery.volts)
 
         intakeAndShoot(pose, velocity, target)
         showTelemetry(pose, velocity, target)
     }
 
     override fun stop() {
+        pacedFeeder.reset()
         shooter.isOn = false
         shooter.flywheel.setRpm(0.0)
         intake.stop()
@@ -191,16 +212,59 @@ class ShotCollector : OpMode() {
             targetCell = cellOnLeft.other()
         }
 
+        // Gamepad 1 triangle: toggle MLP prediction vs MANUAL RPM/hood (when a model is loaded).
+        if (gamepad1.triangleWasPressed() && shooter.hasShotModel) {
+            useMlp = !useMlp
+            if (useMlp) {
+                shooter.rpmOffset = 0.0
+                shooter.hoodOffset = 0.0
+                lastStatus = "Switched to MLP prediction (trims reset)"
+                gamepad1.rumble(250)
+            } else {
+                manualRpm = activeTargetRpm()
+                manualHood = activeTargetHood()
+                lastStatus = "Switched to MANUAL RPM/hood"
+                gamepad1.rumbleBlips(2)
+            }
+        }
+
+        // Gamepad 2 share: reset RPM/hood trims back to raw MLP prediction (or snap manual values to it).
+        if (gamepad2.shareWasPressed() && shooter.hasShotModel) {
+            shooter.rpmOffset = 0.0
+            shooter.hoodOffset = 0.0
+            shooter.resetSettingDeadband()
+            if (!useMlp) {
+                manualRpm = shooter.setting.flywheelRpm.coerceIn(0.0, RobotConstants.SET_MAX_RPM)
+                manualHood = shooter.setting.hoodPosition.coerceIn(
+                    RobotConstants.HOOD_MIN_POSITION, RobotConstants.HOOD_MAX_POSITION
+                )
+            }
+            lastStatus = "Snapped RPM & hood to MLP prediction"
+            gamepad2.rumbleBlips(1)
+        }
+
+        val useModel = useMlp && shooter.hasShotModel
+
         // Flywheel RPM (+/- 50): gamepad 1 dpad up/down OR gamepad 2 left stick Y.
+        var rpmDelta = 0.0
         if (gamepad1.dpadUpWasPressed()) {
-            manualRpm = (manualRpm + RobotConstants.SET_RPM_STEP).coerceIn(0.0, RobotConstants.SET_MAX_RPM)
+            rpmDelta += RobotConstants.SET_RPM_STEP
         }
         if (gamepad1.dpadDownWasPressed()) {
-            manualRpm = (manualRpm - RobotConstants.SET_RPM_STEP).coerceIn(0.0, RobotConstants.SET_MAX_RPM)
+            rpmDelta -= RobotConstants.SET_RPM_STEP
         }
         val rpmSteps = rpmStick.update(-gamepad2.left_stick_y.toDouble())
         if (rpmSteps != 0) {
-            manualRpm = (manualRpm + rpmSteps * RobotConstants.SET_RPM_STEP).coerceIn(0.0, RobotConstants.SET_MAX_RPM)
+            rpmDelta += rpmSteps * RobotConstants.SET_RPM_STEP
+        }
+        if (rpmDelta != 0.0) {
+            if (useModel) {
+                val baseRpm = shooter.setting.flywheelRpm
+                val nextRpm = (baseRpm + shooter.rpmOffset + rpmDelta).coerceIn(0.0, RobotConstants.SET_MAX_RPM)
+                shooter.rpmOffset = nextRpm - baseRpm
+            } else {
+                manualRpm = (manualRpm + rpmDelta).coerceIn(0.0, RobotConstants.SET_MAX_RPM)
+            }
         }
 
         // Gamepad 2 options: reset robot position to RED start corner.
@@ -212,8 +276,16 @@ class ShotCollector : OpMode() {
         // Gamepad 2 right stick Y: smoothly adjust hood position (proportional to stick deflection).
         val hoodInput = gamepad2.right_stick_y.toDouble()
         if (abs(hoodInput) > HOOD_STICK_DEADBAND) {
-            manualHood = (manualHood + hoodInput * HOOD_MANUAL_SPEED * dt)
-                .coerceIn(RobotConstants.HOOD_MIN_POSITION, RobotConstants.HOOD_MAX_POSITION)
+            val hoodDelta = hoodInput * HOOD_MANUAL_SPEED * dt
+            if (useModel) {
+                val baseHood = shooter.setting.hoodPosition
+                val nextHood = (baseHood + shooter.hoodOffset + hoodDelta)
+                    .coerceIn(RobotConstants.HOOD_MIN_POSITION, RobotConstants.HOOD_MAX_POSITION)
+                shooter.hoodOffset = nextHood - baseHood
+            } else {
+                manualHood = (manualHood + hoodDelta)
+                    .coerceIn(RobotConstants.HOOD_MIN_POSITION, RobotConstants.HOOD_MAX_POSITION)
+            }
         }
 
         // Gamepad 2 bumpers (hold): smoothly turn turret left / right.
@@ -244,14 +316,23 @@ class ShotCollector : OpMode() {
 
     private fun intakeAndShoot(pose: Pose, velocity: Velocity, target: Pose) {
         val outtake = gamepad1.left_trigger_pressed || gamepad2.left_trigger_pressed
-        val shoot = gamepad1.cross || gamepad2.cross
+        val shoot = (gamepad1.cross || gamepad2.cross) && !outtake
+        val pacedShooting = pacedFeeder.update(shoot, shooter, intake, transfer)
 
         if (outtake) {
             intakeOn = false
             intake.eject()
             transfer.reverse()
+        } else if (pacedShooting) {
+            // Capture the group snapshot right when ball 1 begins feeding at settled target RPM.
+            if (pacedFeeder.state == PacedFeeder.State.FEEDING) {
+                lastLoggedBurst = null
+                if (pendingBurst == null) {
+                    pendingBurst = captureSnapshot(pose, velocity, target)
+                }
+            }
         } else if (shoot) {
-            // Feeding starts a new 4-ball group: snapshot the robot and flywheel BEFORE balls dip RPM.
+            // Flywheel is off: still allow direct feed when cross is held.
             lastLoggedBurst = null
             if (pendingBurst == null) {
                 pendingBurst = captureSnapshot(pose, velocity, target)
@@ -267,6 +348,16 @@ class ShotCollector : OpMode() {
         }
     }
 
+    private fun activeTargetRpm(): Double {
+        return (shooter.rpmOverride ?: (shooter.setting.flywheelRpm + shooter.rpmOffset))
+            .coerceIn(0.0, RobotConstants.SET_MAX_RPM)
+    }
+
+    private fun activeTargetHood(): Double {
+        return (shooter.hoodOverride ?: (shooter.setting.hoodPosition + shooter.hoodOffset))
+            .coerceIn(RobotConstants.HOOD_MIN_POSITION, RobotConstants.HOOD_MAX_POSITION)
+    }
+
     private fun captureSnapshot(pose: Pose, velocity: Velocity, target: Pose): BurstSnapshot {
         val features = ShotFeatures.compute(pose, velocity, target, targetCell)
         return BurstSnapshot(
@@ -280,9 +371,9 @@ class ShotCollector : OpMode() {
             headingDegrees = Math.toDegrees(pose.heading()),
             turretDegrees = shooter.turret.angleDegrees,
             turretTrimDegrees = shooter.turretTrimDegrees,
-            targetRpm = if (shooter.isOn) manualRpm else 0.0,
+            targetRpm = if (shooter.isOn) activeTargetRpm() else 0.0,
             launchRpm = shooter.flywheel.currentRpm(),
-            hoodPosition = manualHood,
+            hoodPosition = shooter.hood.position,
             hoodDegrees = shooter.hood.angleDegrees(),
             batteryVolts = battery.volts,
         )
@@ -349,7 +440,14 @@ class ShotCollector : OpMode() {
             shooter.targetOutOfReach() -> "TURN THE ROBOT: the turret cannot reach"
             else -> "ON"
         }
-        telemetry.addData("Shooter", shooterStatus)
+        val useModel = useMlp && shooter.hasShotModel
+        val shotSource = when {
+            !useModel -> "MANUAL"
+            shooter.usingShotModel -> "MLP"
+            else -> "TABLE"
+        }
+        val feederTag = if (pacedFeeder.state != PacedFeeder.State.IDLE) " | ${pacedFeeder.state}" else ""
+        telemetry.addData("Shooter", "$shooterStatus [$shotSource]$feederTag")
         telemetry.addData("Intake", if (intakeOn) "ON" else "OFF")
         telemetry.addData("Target CELL", "RED %s (%s)".format(targetCell, if (targetCell == cellOnLeft) "LEFT" else "RIGHT"))
         telemetry.addData(
@@ -358,12 +456,28 @@ class ShotCollector : OpMode() {
                 features.distanceInches, features.offAxisDegrees, shooter.turret.angleDegrees, shooter.turretTrimDegrees
             )
         )
-        telemetry.addData(
-            "Flywheel",
-            "%.0f / %.0f rpm (%s) | hood %.2f".format(
-                shooter.flywheel.currentRpm(), manualRpm, if (shooter.isOn) "ON" else "OFF", manualHood
+        val wantedRpm = activeTargetRpm()
+        if (useModel) {
+            telemetry.addData(
+                "Flywheel",
+                "%.0f / %.0f rpm (base %.0f %+.0f) | hood %.2f (base %.2f %+.2f)".format(
+                    shooter.flywheel.currentRpm(),
+                    wantedRpm,
+                    shooter.setting.flywheelRpm,
+                    shooter.rpmOffset,
+                    shooter.hood.position,
+                    shooter.setting.hoodPosition,
+                    shooter.hoodOffset
+                )
             )
-        )
+        } else {
+            telemetry.addData(
+                "Flywheel",
+                "%.0f / %.0f rpm (%s) | hood %.2f".format(
+                    shooter.flywheel.currentRpm(), wantedRpm, if (shooter.isOn) "ON" else "OFF", shooter.hood.position
+                )
+            )
+        }
         telemetry.addData(
             "Position",
             "x %.1f  y %.1f  heading %.0f | battery %.1f V".format(
