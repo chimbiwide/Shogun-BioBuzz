@@ -5,18 +5,25 @@ import com.qualcomm.robotcore.hardware.Servo
 import org.firstinspires.ftc.teamcode.RobotConstants
 
 /**
- * The flower stick servo: flips between FLOWER_END_POSITION and FLOWER_INIT_POSITION.
- * Initializes at FLOWER_END_POSITION.
+ * The flower stick servo: flips between FLOWER_INIT_POSITION and FLOWER_END_POSITION.
+ * Initializes at FLOWER_INIT_POSITION.
  */
 class Flower(hardwareMap: HardwareMap) {
     val servo: Servo = hardwareMap.get(Servo::class.java, RobotConstants.FLOWER_SERVO)
 
-    private var atEnd = true
+    private var atEnd = false
 
-    var position = RobotConstants.FLOWER_END_POSITION
+    var position = RobotConstants.FLOWER_INIT_POSITION
         private set
 
     init {
+        servo.position = position
+    }
+
+    /** Moves the flower servo to FLOWER_INIT_POSITION. */
+    fun goToInit() {
+        atEnd = false
+        position = RobotConstants.FLOWER_INIT_POSITION
         servo.position = position
     }
 

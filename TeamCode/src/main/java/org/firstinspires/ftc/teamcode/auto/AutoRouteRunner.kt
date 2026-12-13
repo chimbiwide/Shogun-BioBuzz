@@ -19,6 +19,7 @@ class AutoRouteRunner(
     fun prepareInit(startPose: Pose, steps: List<AutoStep>) {
         robot.setPose(startPose)
         robot.transfer.stop()
+        robot.flower.goToInit()
 
         val firstShoot = steps.map { it.action }.filterIsInstance<AutoAction.SHOOT>().firstOrNull()
         if (firstShoot != null) {

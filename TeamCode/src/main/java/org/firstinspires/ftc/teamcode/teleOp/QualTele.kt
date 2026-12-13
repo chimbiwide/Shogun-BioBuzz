@@ -71,6 +71,7 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
         driveLimiter.reset()
         pacedFeeder.reset()
         follower.setPose(Field.cornerPose(alliance))
+        flower.goToInit()
     }
 
     override fun loop() {

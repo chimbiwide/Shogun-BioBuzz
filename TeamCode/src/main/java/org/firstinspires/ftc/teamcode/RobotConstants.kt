@@ -65,8 +65,8 @@ object RobotConstants {
     const val HOOD_DEGREES_AT_MAX_POSITION = Double.NaN
 
     // Flower
-    const val FLOWER_INIT_POSITION = 0.0
-    const val FLOWER_END_POSITION = 1.0
+    const val FLOWER_INIT_POSITION = 0.32
+    const val FLOWER_END_POSITION = 0.94
 
     // Turret (0 deg = straight forward, positive = left)
     const val TURRET_POSITION_AT_0_DEGREES = 0.270

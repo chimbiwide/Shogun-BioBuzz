@@ -1,6 +1,5 @@
 package org.firstinspires.ftc.teamcode.teleOp
 
-import androidx.core.graphics.component1
 import com.pedropathing.follower.Follower
 import com.pedropathing.math.Pose
 import com.qualcomm.hardware.lynx.LynxModule
@@ -24,6 +23,7 @@ class testTele : OpMode() {
     private var rpm: Double = 0.0
     private var turretPos = RobotConstants.TURRET_POSITION_AT_0_DEGREES   // start pointing straight forward
     private var hoodPos = 0.9
+    private var flowerPos = 0.5
 
     override fun init() {
         for (hub in hardwareMap.getAll(LynxModule::class.java)) {
@@ -52,6 +52,8 @@ class testTele : OpMode() {
         aimHood()
         intakeAndShoot()
 
+        tuneFlower()
+
         showTele(pose)
     }
 
@@ -71,6 +73,16 @@ class testTele : OpMode() {
         }
         turretPos = turretPos.coerceIn(0.0,1.0)
         shooter.turret.setServoPosition(turretPos)
+    }
+
+    private fun tuneFlower() {
+        if (gamepad2.dpad_up) {
+            flowerPos += 0.05
+        }
+        else if (gamepad2.dpad_down) {
+            flowerPos -= 0.01
+        }
+        flowerServo.position = flowerPos
     }
 
     private fun aimHood() {
