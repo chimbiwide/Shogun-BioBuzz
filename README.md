@@ -10,6 +10,15 @@ with Kotlin enabled
 
 ---
 
+> [!IMPORTANT]
+> **TODO: Revert back to the MLP shot model once more shot data is collected.**
+> The MLP is currently disabled (`RobotConstants.USE_SHOT_MODEL = false`), and TeleOp (`QualTele`) starts at `2000 RPM` with manual flywheel RPM adjustment (+/- 50 RPM via Gamepad 1 dpad up/down) and the hood locked at `0.44`.
+> Once more shot data is collected and `model_weights.json` is retrained:
+> 1. Set `USE_SHOT_MODEL = true` in `TeamCode/src/main/java/org/firstinspires/ftc/teamcode/RobotConstants.kt`.
+> 2. Set `LOCKED_HOOD_POSITION = null` in `TeamCode/src/main/java/org/firstinspires/ftc/teamcode/teleOp/QualTele.kt` so the MLP controls both RPM and hood again.
+
+---
+
 Controls:
 
 **Gamepad1**:

@@ -178,7 +178,8 @@ class Shooter(hardwareMap: HardwareMap) {
         }
         hood.setPosition(hoodOverride ?: (setting.hoodPosition + hoodOffset))
         if (isOn) {
-            flywheel.setRpm(rpmOverride ?: (setting.flywheelRpm + rpmOffset))
+            val wantedRpm = (rpmOverride ?: (setting.flywheelRpm + rpmOffset)).coerceIn(0.0, RobotConstants.SET_MAX_RPM)
+            flywheel.setRpm(wantedRpm)
         } else {
             flywheel.setRpm(0.0)
         }

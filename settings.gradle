@@ -1,5 +1,6 @@
 pluginManagement {
     repositories {
+        maven { url = "https://chimbiwide.github.io/FlashFTC/maven" }
         google()
         mavenCentral()
         gradlePluginPortal()

@@ -36,7 +36,7 @@ import kotlin.math.abs
  * RPM and hood directly into an AutoPoses.kt snippet.
  *
  * BEFORE START (INIT, gamepad 1):
- *   dpad left / right ... pick starting pose preset (ORIGIN = wherever you put the robot,
+ *   dpad left / right ... pick starting pose preset (defaults to (60, 7, 90); also has ORIGIN,
  *                         or a known RED/BLUE corner or auto start pose)
  *   dpad up / down ...... when on ORIGIN, rotate starting heading in 90-degree steps
  *
@@ -106,6 +106,7 @@ class AutoPlanner : OpMode() {
     private lateinit var flower: Flower
 
     private val startPresets = listOf(
+        StartPreset("DEFAULT (60, 7, 90)", Alliance.RED, DEFAULT_START_POSE, 0.0, defaultFieldCentric = true),
         StartPreset("ORIGIN (anywhere)", Alliance.RED, Field.pose(0.0, 0.0, 0.0), 0.0, defaultFieldCentric = false, allowHeadingAdjust = true),
         StartPreset("RED LEFT CORNER", Alliance.RED, Field.cornerPose(Alliance.RED), 0.0, defaultFieldCentric = true),
         StartPreset("RED AUTO START", Alliance.RED, AutoPoses.startPose, 0.0, defaultFieldCentric = true),
@@ -133,7 +134,7 @@ class AutoPlanner : OpMode() {
     private var g1RtWasPressed = false
     private var g2RtWasPressed = false
 
-    private var startPose: Pose = Field.pose(0.0, 0.0, 0.0)
+    private var startPose: Pose = DEFAULT_START_POSE
     private val points = mutableListOf<RecordedPoint>()
     private var lastStatus = "Drive, dial RPM/hood, then press RT to record"
 
@@ -729,6 +730,7 @@ class AutoPlanner : OpMode() {
     }
 
     companion object {
+        private val DEFAULT_START_POSE: Pose = Field.pose(60.0, 7.0, 90.0)
         private const val FINE_MODE_SPEED = 0.2
         private const val TURRET_MANUAL_TURN_DPS = 60.0
         private const val HOOD_MANUAL_SPEED = 0.5

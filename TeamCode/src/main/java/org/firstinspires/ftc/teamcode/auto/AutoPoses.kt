@@ -36,11 +36,32 @@ object AutoPoses {
     // go to parking location
     val eighthPose: Pose = Field.pose(20.0, 95.0, 90.0)
     //go to the corner
-    val ninthPose: Pose = Field.pose(5.0, 95.0, 90.0)
+    val ninthPose: Pose = Field.pose(10.0, 95.0, 90.0)
+
+    // far auto, at the opposite side of the hive
+    val farStartPose: Pose = Field.pose(60.0, 7.8, 90.0)
+    // wait for 5 seconds
+    val waitTime: Double = 15.0
+    // move forward and shoot
+    val farFirstPose: Pose = Field.pose(60.0, 9.0, 90.0)
+    // move forward more
+    val farSecondPose: Pose = Field.pose(60.0, 17.5, 90.0)
+    // go to be prepared to turn around
+    val farThirdPose: Pose = Field.pose(105.7, 17.5, 0.0)
+    // turn
+    val farFourthPose: Pose = Field.pose(102.7, 17.5, -90.0)
+    // go back into park
+    val farEndPose: Pose = Field.pose(102.7, 26.7, -90.0)
+
+
+
+
+    /** Hood position commanded as soon as autonomous initializes. */
+    const val INIT_HOOD_POSITION: Double = 0.44
 
     private val shootAction = AutoAction.SHOOT(
-        rpm = 1940.0,
-        hood = 0.42,
+        rpm = 1950.0,
+        hood = INIT_HOOD_POSITION,
         balls = 4,
         spinUpSeconds = 2.0,
     )
@@ -69,7 +90,23 @@ object AutoPoses {
         AutoStep(pose = seventhPose),
         // 11. Drive to the parking location.
         AutoStep(pose = eighthPose),
-        // 12. Gently touch the wall in the corner.
+        // 11. Gently touch the wall in the corner.
         AutoStep(pose = ninthPose, slow = true),
+    )
+
+    /** Ordered list of steps FarAuto drives through and runs. */
+    val farSteps: List<AutoStep> = listOf(
+        // 1. Wait at the start pose before shooting.
+        AutoStep(action = AutoAction.WAIT(waitTime)),
+        // 2. Move slightly off the wall and shoot the 4 preloaded POLLEN.
+        AutoStep(pose = farFirstPose, action = shootAction),
+        // 3. Move straight forward off the wall to clear the flower.
+        AutoStep(pose = farSecondPose),
+        // 4. Drive across and turn to 0 deg to line up before turning around.
+        AutoStep(pose = farThirdPose),
+        // 5. Turn to -90 deg to face away from the park zone.
+        AutoStep(pose = farFourthPose),
+        // 6. Back slowly into the park zone.
+        AutoStep(pose = farEndPose, slow = true),
     )
 }

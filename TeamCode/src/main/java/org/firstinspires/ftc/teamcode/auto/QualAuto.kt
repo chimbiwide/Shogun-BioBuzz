@@ -19,6 +19,9 @@ abstract class QualAuto(private val alliance: Alliance) : LinearOpMode() {
     /** Ordered list of poses to visit and actions to run at each pose (written for RED). */
     protected open fun steps(): List<AutoStep> = AutoPoses.steps
 
+    /** True to flip RED coordinates to BLUE via Field.forAlliance(); false to use coordinates as-is. */
+    protected open val flipForAlliance: Boolean = true
+
     override fun runOpMode() {
         val robot = AutoRobot(
             hardwareMap = hardwareMap,
@@ -28,11 +31,12 @@ abstract class QualAuto(private val alliance: Alliance) : LinearOpMode() {
         )
         val routeRunner = AutoRouteRunner(robot)
 
-        val start = Field.forAlliance(startPose, alliance)
+        val start = if (flipForAlliance) Field.forAlliance(startPose, alliance) else startPose
         routeRunner.prepareInit(start, steps())
 
         while (opModeInInit()) {
-            telemetry.addData("QualAuto", alliance)
+            routeRunner.updateInit()
+            telemetry.addData(this::class.simpleName ?: "QualAuto", alliance)
             telemetry.addData("Steps", steps().size)
             telemetry.addData(
                 "Start pose",
@@ -51,7 +55,7 @@ abstract class QualAuto(private val alliance: Alliance) : LinearOpMode() {
         robot.resetPose(start)
 
         try {
-            routeRunner.run(steps())
+            routeRunner.run(steps(), flipForAlliance = flipForAlliance)
             routeRunner.holdUntilStopped()
         } finally {
             robot.stop()

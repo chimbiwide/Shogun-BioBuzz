@@ -20,6 +20,7 @@ plugins {
     id 'com.android.library' version '8.13.2' apply false
     // 2.4.10 matches this SDK's Gradle 9.1 / AGP 8.13.2; FTC docs still mention 2.2.20.
     id 'org.jetbrains.kotlin.android' version '2.4.10' apply false
+    id 'com.flashftc' version '0.5.0' apply false
 }
 
 // This is now required because aapt2 has to be downloaded from the
@@ -30,6 +31,7 @@ allprojects {
         google()
         maven { url = "https://mymaven.bylazar.com/releases" }
         maven { url = 'https://repo.dairy.foundation/releases/' }
+        maven { url = "https://chimbiwide.github.io/FlashFTC/maven" }
     }
 }
 

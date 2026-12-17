@@ -34,7 +34,6 @@ class AutoActionRunner(private val robot: AutoRobot) {
         if (action.balls <= 0) return
 
         robot.applyShotOverrides(action.rpm, action.hood)
-        robot.enableHoodPwm()
         robot.intake.stop()
         robot.transfer.stop()
 
@@ -42,6 +41,8 @@ class AutoActionRunner(private val robot: AutoRobot) {
             // Give the hood servo time to finish moving before the flywheel pulls startup current.
             robot.status = "shoot: settling hood"
             robot.shooter.isOn = false
+            robot.aimShooter(robot.pose())
+            robot.enableHoodPwm()
             robot.waitSeconds(HOOD_SETTLE_SECONDS)
 
             val clock = ElapsedTime()

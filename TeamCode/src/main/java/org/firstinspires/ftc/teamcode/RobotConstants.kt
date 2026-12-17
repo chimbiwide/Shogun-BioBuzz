@@ -34,11 +34,6 @@ object RobotConstants {
     const val AIM_TURN_GAIN = 1.0
     const val POLLEN_TURN_GAIN = 1.0
     const val POLLEN_MAX_TURN = 0.5
-    // Anti-tip drive ramping in TeleOp (power units per second; lower = softer stops/starts)
-    const val TELEOP_FORWARD_ACCEL_RATE = 6.0
-    const val TELEOP_FORWARD_DECEL_RATE = 3.0
-    const val TELEOP_STRAFE_ACCEL_RATE = 6.0
-    const val TELEOP_STRAFE_DECEL_RATE = 3.5
 
     // Intake and transfer
     const val INTAKE_POWER = 1.0
@@ -80,17 +75,21 @@ object RobotConstants {
     const val TURRET_FORWARD_INCHES = -2.2
 
     // Shooting
-    const val USE_SHOT_MODEL = true
+    // TODO: Revert to true once more shot data is collected (see README.md).
+    const val USE_SHOT_MODEL = false
     const val SHOOTER_RPM_DEADBAND = 25.0
     const val SHOOTER_HOOD_DEADBAND = 0.01
     val SHOT_TABLE = listOf(
-        ShotSetting(24.0, 800.0, 0.46),
-        ShotSetting(36.0, 1000.0, 0.47),
-        ShotSetting(48.0, 1200.0, 0.48),
-        ShotSetting(60.0, 1400.0, 0.50),
-        ShotSetting(72.0, 1700.0, 0.51),
-        ShotSetting(96.0, 2000.0, 0.53),
-        ShotSetting(120.0, 2500.0, 0.54),
+        ShotSetting(24.0, 1780.0, 0.90),
+        ShotSetting(28.0, 1830.0, 0.84),
+        ShotSetting(32.0, 1900.0, 0.73),
+        ShotSetting(36.0, 1980.0, 0.58),
+        ShotSetting(42.0, 2000.0, 0.53),
+        ShotSetting(48.0, 2030.0, 0.48),
+        ShotSetting(60.0, 2080.0, 0.46),
+        ShotSetting(72.0, 2150.0, 0.44),
+        ShotSetting(96.0, 2350.0, 0.40),
+        ShotSetting(120.0, 2600.0, 0.36),
     )
     const val MANUAL_DISTANCE_INCHES = 48.0
     const val FEED_SECONDS = 2.0

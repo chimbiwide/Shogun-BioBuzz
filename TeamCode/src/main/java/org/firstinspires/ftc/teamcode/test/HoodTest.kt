@@ -29,6 +29,8 @@ class HoodTest : LinearOpMode() {
         telemetry.update()
         waitForStart()
 
+        hood.setPosition(0.46)
+        /*
         val sweep = listOf(1.0 to 1.0, 0.46 to 1.5, 0.70 to 1.5, 0.46 to 1.5)
         for ((position, seconds) in sweep) {
             val timer = ElapsedTime()
@@ -37,6 +39,8 @@ class HoodTest : LinearOpMode() {
                 show(hood, flower, "Sweep: going to %.2f".format(position))
             }
         }
+
+         */
 
         var target = 0.46
         while (opModeIsActive()) {

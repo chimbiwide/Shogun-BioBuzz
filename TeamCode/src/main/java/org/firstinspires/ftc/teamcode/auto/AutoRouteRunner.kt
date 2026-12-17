@@ -12,8 +12,10 @@ class AutoRouteRunner(
     private val actionRunner: AutoActionRunner = AutoActionRunner(robot),
 ) {
 
+    private var initHoodPosition: Double = AutoPoses.INIT_HOOD_POSITION
+
     /**
-     * Configures the starting pose and moves the hood/turret once during INIT while motors are off
+     * Configures the starting pose and moves the hood/turret during INIT while motors are off
      * and battery voltage is full.
      */
     fun prepareInit(startPose: Pose, steps: List<AutoStep>) {
@@ -22,15 +24,24 @@ class AutoRouteRunner(
         robot.flower.goToInit()
 
         val firstShoot = steps.map { it.action }.filterIsInstance<AutoAction.SHOOT>().firstOrNull()
-        if (firstShoot != null) {
-            actionRunner.prepare(firstShoot)
-        }
-        robot.enableHoodPwm()
+        initHoodPosition = firstShoot?.hood ?: AutoPoses.INIT_HOOD_POSITION
+        robot.applyShotOverrides(firstShoot?.rpm, initHoodPosition)
+
+        // Set hood position before enabling PWM: calling setPwmEnable() first on a fresh REV Hub
+        // servo channel gets NACKed (SERVO_NOT_CONFIG_BEFORE_ENABLED) while caching PWM as enabled
+        // for 500 ms, which causes setPosition() to skip enabling PWM.
+        robot.shooter.hood.setPosition(initHoodPosition)
         robot.aimShooter(startPose)
+        robot.enableHoodPwm()
     }
 
-    /** Drives through [steps] in order (flipping RED poses to the active alliance) and runs each action. */
-    fun run(steps: List<AutoStep>) {
+    /** Keeps the hood commanded to its init position while waiting in INIT. */
+    fun updateInit() {
+        robot.shooter.hood.setPosition(initHoodPosition)
+    }
+
+    /** Drives through [steps] in order (optionally flipping RED poses to the active alliance) and runs each action. */
+    fun run(steps: List<AutoStep>, flipForAlliance: Boolean = true) {
         for ((index, step) in steps.withIndex()) {
             if (!robot.isActive()) break
 
@@ -38,7 +49,7 @@ class AutoRouteRunner(
 
             val stepPose = step.pose
             if (stepPose != null) {
-                val target = Field.forAlliance(stepPose, robot.alliance)
+                val target = if (flipForAlliance) Field.forAlliance(stepPose, robot.alliance) else stepPose
                 val precise = step.action != AutoAction.NONE
                 robot.status = "step ${index + 1}/${steps.size}: driving"
                 navigator.driveTo(target, step.slow, step.intakeWhileDriving, precise = precise)
