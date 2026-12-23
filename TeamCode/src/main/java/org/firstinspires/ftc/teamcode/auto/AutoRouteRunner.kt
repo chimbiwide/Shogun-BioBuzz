@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.auto
 
 import com.pedropathing.math.Pose
+import org.firstinspires.ftc.teamcode.auto.Poses.AutoPose
 import org.firstinspires.ftc.teamcode.game.Field
 
 /**
@@ -10,9 +11,10 @@ class AutoRouteRunner(
     private val robot: AutoRobot,
     private val navigator: AutoNavigator = AutoNavigator(robot),
     private val actionRunner: AutoActionRunner = AutoActionRunner(robot),
+    private val defaultInitHoodPosition: Double = AutoPose.DEFAULT_INIT_HOOD_POSITION,
 ) {
 
-    private var initHoodPosition: Double = AutoPoses.INIT_HOOD_POSITION
+    private var initHoodPosition: Double = defaultInitHoodPosition
 
     /**
      * Configures the starting pose and moves the hood/turret during INIT while motors are off
@@ -24,7 +26,7 @@ class AutoRouteRunner(
         robot.flower.goToInit()
 
         val firstShoot = steps.map { it.action }.filterIsInstance<AutoAction.SHOOT>().firstOrNull()
-        initHoodPosition = firstShoot?.hood ?: AutoPoses.INIT_HOOD_POSITION
+        initHoodPosition = firstShoot?.hood ?: defaultInitHoodPosition
         robot.applyShotOverrides(firstShoot?.rpm, initHoodPosition)
 
         // Set hood position before enabling PWM: calling setPwmEnable() first on a fresh REV Hub

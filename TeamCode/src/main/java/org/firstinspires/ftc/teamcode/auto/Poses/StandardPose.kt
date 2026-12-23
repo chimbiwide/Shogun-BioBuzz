@@ -1,20 +1,16 @@
-package org.firstinspires.ftc.teamcode.auto
+package org.firstinspires.ftc.teamcode.auto.Poses
 
 import com.pedropathing.math.Pose
+import org.firstinspires.ftc.teamcode.auto.AutoAction
+import org.firstinspires.ftc.teamcode.auto.AutoStep
 import org.firstinspires.ftc.teamcode.game.Field
 
-/**
- * Customizable autonomous route (written for RED; BLUE flips automatically).
- *
- * Edit startPose and the steps list below — QualAuto iterates over steps in order.
- * You can paste poses straight from the Auto Planner TeleOp (/sdcard/FIRST/data/auto_plans/).
- */
-object AutoPoses {
+object StandardPose : AutoPose {
     /** False = point the turret straight forward (0 deg); true = auto-aim at the HIVE using odometry. */
-    const val useAutoAim: Boolean = false
+    override val useAutoAim: Boolean = false
 
     /** Where the robot starts on the field (RED coordinates). */
-    val startPose: Pose = Field.pose(60.0, 7.8, 90.0)
+    override val startPose: Pose = Field.pose(60.0, 7.8, 90.0)
     //first shoot
     val firstPose: Pose = Field.pose(60.0, 9.0, 90.0)
 
@@ -38,36 +34,18 @@ object AutoPoses {
     //go to the corner
     val ninthPose: Pose = Field.pose(10.0, 95.0, 90.0)
 
-    // far auto, at the opposite side of the hive
-    val farStartPose: Pose = Field.pose(60.0, 7.8, 90.0)
-    // wait for 5 seconds
-    val waitTime: Double = 15.0
-    // move forward and shoot
-    val farFirstPose: Pose = Field.pose(60.0, 9.0, 90.0)
-    // move forward more
-    val farSecondPose: Pose = Field.pose(60.0, 17.5, 90.0)
-    // go to be prepared to turn around
-    val farThirdPose: Pose = Field.pose(105.7, 17.5, 0.0)
-    // turn
-    val farFourthPose: Pose = Field.pose(102.7, 17.5, -90.0)
-    // go back into park
-    val farEndPose: Pose = Field.pose(102.7, 26.7, -90.0)
-
-
-
-
     /** Hood position commanded as soon as autonomous initializes. */
-    const val INIT_HOOD_POSITION: Double = 0.44
+    override val initHoodPosition: Double = 0.44
 
     private val shootAction = AutoAction.SHOOT(
         rpm = 1950.0,
-        hood = INIT_HOOD_POSITION,
+        hood = initHoodPosition,
         balls = 4,
         spinUpSeconds = 2.0,
     )
 
     /** Ordered list of steps QualAuto drives through and runs. */
-    val steps: List<AutoStep> = listOf(
+    override val steps: List<AutoStep> = listOf(
         // 1. Move slightly off the wall and shoot the 4 preloaded POLLEN.
         AutoStep(pose = firstPose, action = shootAction),
         // 2. Pull forward off the wall before turning.
@@ -94,19 +72,4 @@ object AutoPoses {
         AutoStep(pose = ninthPose, slow = true),
     )
 
-    /** Ordered list of steps FarAuto drives through and runs. */
-    val farSteps: List<AutoStep> = listOf(
-        // 1. Wait at the start pose before shooting.
-        AutoStep(action = AutoAction.WAIT(waitTime)),
-        // 2. Move slightly off the wall and shoot the 4 preloaded POLLEN.
-        AutoStep(pose = farFirstPose, action = shootAction),
-        // 3. Move straight forward off the wall to clear the flower.
-        AutoStep(pose = farSecondPose),
-        // 4. Drive across and turn to 0 deg to line up before turning around.
-        AutoStep(pose = farThirdPose),
-        // 5. Turn to -90 deg to face away from the park zone.
-        AutoStep(pose = farFourthPose),
-        // 6. Back slowly into the park zone.
-        AutoStep(pose = farEndPose, slow = true),
-    )
 }

@@ -28,7 +28,7 @@ class AutoRobot(
     private val telemetry: Telemetry,
     val alliance: Alliance,
     val isActive: () -> Boolean,
-    private val useAutoAim: Boolean = AutoPoses.useAutoAim,
+    private val useAutoAim: Boolean = false,
 ) {
     private val hubs: List<LynxModule> = hardwareMap.getAll(LynxModule::class.java)
 

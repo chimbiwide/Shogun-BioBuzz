@@ -38,8 +38,8 @@ object RobotConstants {
     // Intake and transfer
     const val INTAKE_POWER = 1.0
     const val EJECT_POWER = -0.8
-    const val TRANSFER_FEED_POWER = 0.9
-    const val TRANSFER_AUTO_FEED_POWER = 0.9
+    const val TRANSFER_FEED_POWER = 1.0
+    const val TRANSFER_AUTO_FEED_POWER = 1.0
     const val TRANSFER_REVERSE_POWER = -0.6
     const val TRANSFER_POWER_WHILE_INTAKING = 0.0
 

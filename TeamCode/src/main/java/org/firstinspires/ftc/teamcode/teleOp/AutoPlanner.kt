@@ -12,7 +12,7 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp
 import com.qualcomm.robotcore.util.ElapsedTime
 import org.firstinspires.ftc.robotcore.internal.system.AppUtil
 import org.firstinspires.ftc.teamcode.RobotConstants
-import org.firstinspires.ftc.teamcode.auto.AutoPoses
+import org.firstinspires.ftc.teamcode.auto.Poses.StandardPose
 import org.firstinspires.ftc.teamcode.game.Alliance
 import org.firstinspires.ftc.teamcode.game.Field
 import org.firstinspires.ftc.teamcode.game.HiveCell
@@ -33,7 +33,7 @@ import kotlin.math.abs
 /*
  * Auto Planner TeleOp: place the robot wherever you want, drive to each target spot,
  * dial in RPM / hood / aim and test-shoot or intake, then record the pose + hardcoded
- * RPM and hood directly into an AutoPoses.kt snippet.
+ * RPM and hood directly into an AutoPose snippet for teamcode/auto/Poses/.
  *
  * BEFORE START (INIT, gamepad 1):
  *   dpad left / right ... pick starting pose preset (defaults to (60, 7, 90); also has ORIGIN,
@@ -72,7 +72,7 @@ import kotlin.math.abs
  *   options ............. reset odometry back to the chosen start pose
  *
  * Saved on the Control Hub in /sdcard/FIRST/data/auto_plans/:
- *   plan_<timestamp>.txt  (ready-to-paste AutoPoses.kt snippet with hardcoded rpm & hood)
+ *   plan_<timestamp>.txt  (ready-to-paste AutoPose snippet with hardcoded rpm & hood)
  *   plan_<timestamp>.csv  (spreadsheet table including pose, rpm, hood, turret)
  */
 @TeleOp(name = "Auto Planner", group = "BioBuzz Tuning")
@@ -109,9 +109,9 @@ class AutoPlanner : OpMode() {
         StartPreset("DEFAULT (60, 7, 90)", Alliance.RED, DEFAULT_START_POSE, 0.0, defaultFieldCentric = true),
         StartPreset("ORIGIN (anywhere)", Alliance.RED, Field.pose(0.0, 0.0, 0.0), 0.0, defaultFieldCentric = false, allowHeadingAdjust = true),
         StartPreset("RED LEFT CORNER", Alliance.RED, Field.cornerPose(Alliance.RED), 0.0, defaultFieldCentric = true),
-        StartPreset("RED AUTO START", Alliance.RED, AutoPoses.startPose, 0.0, defaultFieldCentric = true),
+        StartPreset("RED AUTO START", Alliance.RED, StandardPose.startPose, 0.0, defaultFieldCentric = true),
         StartPreset("BLUE LEFT CORNER", Alliance.BLUE, Field.cornerPose(Alliance.BLUE), PI, defaultFieldCentric = true),
-        StartPreset("BLUE AUTO START", Alliance.BLUE, Field.forAlliance(AutoPoses.startPose, Alliance.BLUE), PI, defaultFieldCentric = true),
+        StartPreset("BLUE AUTO START", Alliance.BLUE, Field.forAlliance(StandardPose.startPose, Alliance.BLUE), PI, defaultFieldCentric = true),
     )
 
     private val tags = listOf("WAYPOINT", "SHOOT", "INTAKE", "FLOWER", "PARK")
@@ -611,15 +611,15 @@ class AutoPlanner : OpMode() {
         sb.appendLine("// Auto Planner: $planFileBaseName")
         sb.appendLine("// Start preset: ${preset.name}")
         sb.appendLine("// Pull from Control Hub: adb pull /sdcard/FIRST/data/auto_plans .")
-        sb.appendLine("// Paste into AutoPoses.kt:")
+        sb.appendLine("// Paste into a new AutoPose object in teamcode/auto/Poses/:")
         sb.appendLine()
         sb.appendLine(
-            "val startPose: Pose = Field.pose(%.1f, %.1f, %.1f)".format(
+            "override val startPose: Pose = Field.pose(%.1f, %.1f, %.1f)".format(
                 Locale.US, cleanZero(startPose.x()), cleanZero(startPose.y()), startHeading
             )
         )
         sb.appendLine()
-        sb.appendLine("val steps: List<AutoStep> = listOf(")
+        sb.appendLine("override val steps: List<AutoStep> = listOf(")
         for ((index, p) in points.withIndex()) {
             val actionPart = when (p.label) {
                 "SHOOT" -> ", action = AutoAction.SHOOT(rpm = %.0f.0, hood = %.2f)".format(
