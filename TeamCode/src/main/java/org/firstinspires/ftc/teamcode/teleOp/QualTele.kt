@@ -13,10 +13,13 @@ import org.firstinspires.ftc.teamcode.game.Alliance
 import org.firstinspires.ftc.teamcode.game.Field
 import org.firstinspires.ftc.teamcode.game.HiveCell
 import org.firstinspires.ftc.teamcode.game.HiveTracker
+import org.firstinspires.ftc.teamcode.game.PoseStorage
 import org.firstinspires.ftc.teamcode.pedro.Constants
 import org.firstinspires.ftc.teamcode.tools.Flower
 import org.firstinspires.ftc.teamcode.tools.Hood
 import org.firstinspires.ftc.teamcode.tools.Intake
+import org.firstinspires.ftc.teamcode.tools.LoopTimer
+import org.firstinspires.ftc.teamcode.tools.PacedFeeder
 import org.firstinspires.ftc.teamcode.tools.Shooter
 import org.firstinspires.ftc.teamcode.tools.Transfer
 import kotlin.math.PI
@@ -30,11 +33,14 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
     private lateinit var flower: Flower
     private lateinit var hive: HiveTracker
 
+    private val pacedFeeder = PacedFeeder()
+    private val loopTimer = LoopTimer(RobotConstants.TELEOP_TELEMETRY_INTERVAL_SECONDS)
+
     private var manualAim = false
+    private var forceCornerStart = false
     private var intakeOn = false
     private var manualRpm = DEFAULT_MANUAL_RPM
     private var manualHood = LOCKED_HOOD_POSITION ?: Hood.START_POSITION
-    private var lastLoopNanos = 0L
 
     private val driverHeading = if (alliance == Alliance.RED) 0.0 else PI
     private val cellOnLeft = if (alliance == Alliance.RED) HiveCell.FAR_SIDE else HiveCell.AUDIENCE_SIDE
@@ -68,28 +74,50 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
     }
 
     override fun init_loop() {
+        if (gamepad1.optionsWasPressed() || gamepad2.optionsWasPressed()) {
+            forceCornerStart = !forceCornerStart
+        }
+
         LOCKED_HOOD_POSITION?.let { shooter.hood.setPosition(it) }
+
+        val handoff = if (forceCornerStart) null else PoseStorage.restore(blackboard)
+        val poseSource = if (handoff != null) {
+            "AUTO HANDOFF (x %.1f, y %.1f, h %.0f) — press OPTIONS to force corner".format(
+                handoff.pose.x(), handoff.pose.y(), Math.toDegrees(handoff.pose.heading())
+            )
+        } else {
+            "CORNER RESET (LEFT corner, left side on alliance wall)"
+        }
 
         val hoodNote = LOCKED_HOOD_POSITION?.let { " | hood locked %.2f".format(it) } ?: ""
         val model = shooter.shotModel
-        val modelLabel = if (!RobotConstants.USE_SHOT_MODEL) {
-            "DISABLED (manual %.0f RPM$hoodNote)".format(manualRpm)
-        } else if (model != null) {
+        val modelLabel = if (model != null) {
             val scope = if (LOCKED_HOOD_POSITION != null) ", RPM only" else ""
             "MLP (${model.configTag}, ${model.mlp.inputSize}-in$scope)$hoodNote"
         } else {
-            "NONE (manual RPM/hood)$hoodNote"
+            "SHOT TABLE (auto distance RPM)$hoodNote"
         }
+
         telemetry.addData("Alliance", alliance)
-        telemetry.addData("Shot Model", modelLabel)
+        telemetry.addData("Pose Source", poseSource)
+        telemetry.addData("Shot Source", modelLabel)
+        telemetry.addData("Paced Feeder", if (RobotConstants.USE_PACED_FEEDER_IN_TELEOP) "ON (g2 RT = direct dump)" else "OFF")
         telemetry.addData("Hood", "target %.2f | servo %.2f".format(shooter.hood.position, shooter.hood.servo.position))
-        telemetry.addLine("Bot should be in your LEFT corner, left side on your alliance wall, front on the side wall, facing your LEFT")
         telemetry.update()
     }
 
     override fun start() {
-        lastLoopNanos = System.nanoTime()
-        follower.setPose(relocalizePose)
+        val now = System.nanoTime()
+        loopTimer.reset(now)
+        pacedFeeder.reset()
+
+        val handoff = if (forceCornerStart) null else PoseStorage.restore(blackboard)
+        if (handoff != null) {
+            follower.setPose(handoff.pose)
+            handoff.upCell?.let { hive.upCell = it }
+        } else {
+            follower.setPose(relocalizePose)
+        }
         flower.goToInit()
     }
 
@@ -99,27 +127,28 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
         }
 
         val now = System.nanoTime()
-        val dt = ((now - lastLoopNanos) / 1e9).coerceIn(0.0, 0.1)
-        lastLoopNanos = now
+        val dt = loopTimer.tick(now)
 
         follower.update()
         val pose = follower.pose()
         val velocity = follower.velocity()
+        PoseStorage.save(pose, hive.upCell, blackboard)
 
         drive(pose)
         controls(dt)
 
-        val useModel = !manualAim && shooter.hasShotModel
-        if (useModel) {
+        // In AUTO-AIM mode, use MLP (if loaded) OR ShotTable for distance-based RPM.
+        // Manual RPM / hood are only forced when manualAim is toggled ON.
+        if (!manualAim) {
             shooter.rpmOverride = null
-            // TODO: Revert once we get better shot data — set LOCKED_HOOD_POSITION to null so MLP controls hood too.
+            // TODO: Revert once we get better shot data — set LOCKED_HOOD_POSITION to null so ShotTable/MLP controls hood too.
             shooter.hoodOverride = LOCKED_HOOD_POSITION
         } else {
             shooter.rpmOverride = manualRpm
             shooter.hoodOverride = LOCKED_HOOD_POSITION ?: manualHood
         }
 
-        // Freeze MLP RPM & hood prediction while actively shooting so battery sag does not shift them mid-burst.
+        // Freeze target RPM & hood prediction while actively shooting so battery sag does not shift them mid-burst.
         val outtake = gamepad1.left_trigger_pressed
         val shootHeld = (gamepad1.cross || gamepad2.cross) && !outtake
         shooter.lockSetting = shootHeld && shooter.isOn
@@ -132,10 +161,14 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
         }
 
         intakeAndShoot()
-        showTelemetry(pose)
+
+        if (loopTimer.shouldUpdateTelemetry(now)) {
+            showTelemetry(pose)
+        }
     }
 
     override fun stop() {
+        pacedFeeder.reset()
         shooter.isOn = false
         shooter.flywheel.setRpm(0.0)
         intake.stop()
@@ -197,10 +230,8 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
         if (gamepad2.circleWasPressed()) {
             manualAim = !manualAim
             if (manualAim) {
-                if (shooter.hasShotModel) {
-                    manualRpm = (shooter.setting.flywheelRpm + shooter.rpmOffset).coerceIn(0.0, RobotConstants.SET_MAX_RPM)
-                    manualHood = shooter.hood.position
-                }
+                manualRpm = (shooter.setting.flywheelRpm + shooter.rpmOffset).coerceIn(0.0, RobotConstants.SET_MAX_RPM)
+                manualHood = shooter.hood.position
                 shooter.turretTrimDegrees = shooter.turret.angleDegrees
                 gamepad2.rumbleBlips(2)
             } else {
@@ -209,8 +240,7 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
             }
         }
 
-        // Gamepad 1 dpad up / down: adjust flywheel RPM (+/- 50), as trim in MLP mode or direct in manual mode.
-        val useModel = !manualAim && shooter.hasShotModel
+        // Gamepad 1 dpad up / down: adjust flywheel RPM (+/- 50), as trim in AUTO mode or direct in MANUAL mode.
         var rpmDelta = 0.0
         if (gamepad1.dpadUpWasPressed()) {
             rpmDelta += 50.0
@@ -219,7 +249,7 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
             rpmDelta -= 50.0
         }
         if (rpmDelta != 0.0) {
-            if (useModel) {
+            if (!manualAim) {
                 val baseRpm = shooter.setting.flywheelRpm
                 val nextRpm = (baseRpm + shooter.rpmOffset + rpmDelta).coerceIn(0.0, RobotConstants.SET_MAX_RPM)
                 shooter.rpmOffset = nextRpm - baseRpm
@@ -245,7 +275,7 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
             hoodDelta -= 0.05
         }
         if (LOCKED_HOOD_POSITION == null && hoodDelta != 0.0) {
-            if (useModel) {
+            if (!manualAim) {
                 val baseHood = shooter.setting.hoodPosition
                 val nextHood = (baseHood + shooter.hoodOffset + hoodDelta)
                     .coerceIn(RobotConstants.HOOD_MIN_POSITION, RobotConstants.HOOD_MAX_POSITION)
@@ -271,12 +301,17 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
     private fun intakeAndShoot() {
         val outtake = gamepad1.left_trigger_pressed
         val shoot = (gamepad1.cross || gamepad2.cross) && !outtake
+        val directDump = gamepad2.right_trigger_pressed && !outtake
+        val usePaced = RobotConstants.USE_PACED_FEEDER_IN_TELEOP && !directDump
+        val pacedShooting = pacedFeeder.update(usePaced && shoot, shooter, intake, transfer)
 
         if (outtake) {
             intakeOn = false
             intake.eject()
             transfer.reverse()
-        } else if (shoot) {
+        } else if (pacedShooting) {
+            // PacedFeeder drives intake & transfer one ball at a time with recovery gating.
+        } else if (shoot || directDump) {
             intake.intake()
             transfer.feed()
         } else if (intakeOn) {
@@ -297,14 +332,15 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
         val cellSide = if (hive.upCell == cellOnLeft) "LEFT" else "RIGHT"
 
         val shotSource = when {
-            manualAim || !shooter.hasShotModel -> "MANUAL"
+            manualAim -> "MANUAL"
             shooter.usingShotModel -> "MLP"
             else -> "TABLE"
         }
+        val feederTag = if (pacedFeeder.state != PacedFeeder.State.IDLE) " | ${pacedFeeder.state}" else ""
         val wantedRpm = (shooter.rpmOverride ?: (shooter.setting.flywheelRpm + shooter.rpmOffset))
             .coerceIn(0.0, RobotConstants.SET_MAX_RPM)
 
-        telemetry.addData("Shooter", "$shooterStatus [$shotSource]")
+        telemetry.addData("Shooter", "$shooterStatus [$shotSource]$feederTag")
         telemetry.addData("Intake", if (intakeOn) "ON" else "OFF")
         telemetry.addData("Flower", "%.2f".format(flower.position))
         telemetry.addData("Target", "$cellSide CELL")
@@ -320,17 +356,28 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
         )
         telemetry.addData(
             "Flywheel",
-            "%.0f / %.0f rpm (%s) | hood %.2f".format(
+            "%.0f / %.0f rpm [%s, v=%.2f] | hood %.2f".format(
                 shooter.flywheel.currentRpm(),
                 wantedRpm,
-                if (shooter.isOn) "ON" else "OFF",
+                shooter.flywheel.mode,
+                shooter.flywheel.voltageScale,
                 shooter.hood.position
             )
         )
+        if (shooter.flywheel.usingBackupEncoder || shooter.flywheel.secondMotorFault) {
+            telemetry.addData(
+                "FLYWHEEL FAULT",
+                "backupEnc=%s | motor2FightCutoff=%s".format(
+                    shooter.flywheel.usingBackupEncoder,
+                    shooter.flywheel.secondMotorFault
+                )
+            )
+        }
         telemetry.addData(
             "Pose",
-            "x %.1f  y %.1f  h %.0f | battery %.1f V".format(
-                pose.x(), pose.y(), Math.toDegrees(pose.heading()), shooter.battery.volts
+            "x %.1f  y %.1f  h %.0f | %.1f V | %.1f ms (%.0f Hz)".format(
+                pose.x(), pose.y(), Math.toDegrees(pose.heading()),
+                shooter.battery.volts, loopTimer.loopMs, loopTimer.loopHz
             )
         )
         telemetry.update()
@@ -340,7 +387,7 @@ abstract class QualTele(private val alliance: Alliance) : OpMode() {
         private const val TURRET_MANUAL_TURN_DPS = 60.0
         private const val DEFAULT_MANUAL_RPM = 2000.0
 
-        // TODO: Revert once we get better shot data — set to null to re-enable MLP & manual hood control in TeleOp.
+        // TODO: Revert once we get better shot data — set to null to re-enable ShotTable/MLP & manual hood control in TeleOp.
         private val LOCKED_HOOD_POSITION: Double? = 0.44
     }
 }

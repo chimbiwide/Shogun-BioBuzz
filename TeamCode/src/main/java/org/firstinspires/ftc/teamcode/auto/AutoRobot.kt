@@ -14,13 +14,14 @@ import org.firstinspires.ftc.teamcode.game.PoseStorage
 import org.firstinspires.ftc.teamcode.pedro.Constants
 import org.firstinspires.ftc.teamcode.tools.Flower
 import org.firstinspires.ftc.teamcode.tools.Intake
+import org.firstinspires.ftc.teamcode.tools.LoopTimer
 import org.firstinspires.ftc.teamcode.tools.Shooter
 import org.firstinspires.ftc.teamcode.tools.Transfer
 
 /**
  * Hardware container and per-loop update coordinator for autonomous OpModes.
  *
- * Manages bulk caching, subsystem initialization, shooter aiming, telemetry reporting,
+ * Manages bulk caching, subsystem initialization, shooter aiming, throttled telemetry reporting,
  * active wait loops, and safe shutdown.
  */
 class AutoRobot(
@@ -29,8 +30,10 @@ class AutoRobot(
     val alliance: Alliance,
     val isActive: () -> Boolean,
     private val useAutoAim: Boolean = false,
+    private val blackboard: MutableMap<String, Any>? = null,
 ) {
     private val hubs: List<LynxModule> = hardwareMap.getAll(LynxModule::class.java)
+    private val loopTimer = LoopTimer(RobotConstants.AUTO_TELEMETRY_INTERVAL_SECONDS)
 
     val follower: Follower = Constants.create(hardwareMap)
     val intake: Intake = Intake(hardwareMap)
@@ -75,29 +78,36 @@ class AutoRobot(
         }
     }
 
-    /** Clears bulk caches, updates odometry/follower, aims the shooter, saves pose, and updates telemetry. */
+    /** Clears bulk caches, updates odometry/follower, aims the shooter, saves pose, and pushes throttled telemetry. */
     fun update() {
         for (hub in hubs) {
             hub.clearBulkCache()
         }
+        val now = System.nanoTime()
+        loopTimer.tick(now)
+
         follower.update()
         val pose = follower.pose()
 
         aimShooter(pose)
-        PoseStorage.save(pose, hive.upCell)
+        PoseStorage.save(pose, hive.upCell, blackboard)
 
-        telemetry.addData("Status", status)
-        telemetry.addData("Pose", "x %.1f  y %.1f  h %.0f".format(pose.x(), pose.y(), Math.toDegrees(pose.heading())))
-        telemetry.addData(
-            "Flywheel",
-            "%.0f / %.0f rpm | hood %.2f (servo %.2f)".format(
-                shooter.flywheel.currentRpm(),
-                shooter.flywheel.targetRpm,
-                shooter.hood.position,
-                shooter.hood.servo.position
+        if (loopTimer.shouldUpdateTelemetry(now)) {
+            telemetry.addData("Status", status)
+            telemetry.addData("Pose", "x %.1f  y %.1f  h %.0f".format(pose.x(), pose.y(), Math.toDegrees(pose.heading())))
+            telemetry.addData(
+                "Flywheel",
+                "%.0f / %.0f rpm [%s, v=%.2f] | hood %.2f".format(
+                    shooter.flywheel.currentRpm(),
+                    shooter.flywheel.targetRpm,
+                    shooter.flywheel.mode,
+                    shooter.flywheel.voltageScale,
+                    shooter.hood.position,
+                )
             )
-        )
-        telemetry.update()
+            telemetry.addData("Loop", "%.1f ms (%.0f Hz) | %.1f V".format(loopTimer.loopMs, loopTimer.loopHz, shooter.battery.volts))
+            telemetry.update()
+        }
     }
 
     /** Waits for [seconds] while keeping odometry, aiming, and telemetry updated. */

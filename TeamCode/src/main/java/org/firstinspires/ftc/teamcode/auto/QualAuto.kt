@@ -52,6 +52,7 @@ abstract class QualAuto(
             alliance = alliance,
             isActive = { opModeIsActive() },
             useAutoAim = useAutoAim,
+            blackboard = blackboard,
         )
         val routeRunner = AutoRouteRunner(
             robot = robot,
