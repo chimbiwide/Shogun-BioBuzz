@@ -40,6 +40,8 @@ class Turret(hardwareMap: HardwareMap) {
     val middleDegrees = (minDegrees + maxDegrees) / 2.0
 
     // For isSettled() and speed limiting (TURRET_SPEED_SCALE): where we want to end up, and timers.
+    private val servo1Cache = ServoPositionCache(RobotConstants.SERVO_WRITE_CACHE_DELTA)
+    private val servo2Cache = ServoPositionCache(RobotConstants.SERVO_WRITE_CACHE_DELTA)
     private var targetServoPosition = RobotConstants.TURRET_POSITION_AT_0_DEGREES
     private val stepTimer = ElapsedTime()
     private var hasStepped = false
@@ -86,8 +88,8 @@ class Turret(hardwareMap: HardwareMap) {
         moveTimer.reset()
 
         servoPosition = newPosition
-        servo1.position = newPosition
-        servo2.position = newPosition
+        servo1Cache.write(servo1, newPosition)
+        servo2Cache.write(servo2, newPosition)
     }
 
     /** Point the turret this way (degrees). Past an end of the servo, it stops at that end. */

@@ -3,6 +3,8 @@ package org.firstinspires.ftc.teamcode.control
 import com.qualcomm.robotcore.hardware.DcMotorEx
 import com.qualcomm.robotcore.hardware.DcMotorSimple
 import com.qualcomm.robotcore.hardware.HardwareMap
+import org.firstinspires.ftc.teamcode.RobotConstants
+import org.firstinspires.ftc.teamcode.tools.MotorPowerCache
 
 abstract class motor(
     hardwareMap: HardwareMap,
@@ -11,6 +13,8 @@ abstract class motor(
 ) {
     // DcMotorEx is a DcMotor that can also do velocity control (the flywheel needs that).
     val motor: DcMotorEx = hardwareMap.get(DcMotorEx::class.java, name)
+    private val powerCache = MotorPowerCache(RobotConstants.MOTOR_WRITE_CACHE_DELTA)
+
     val isBusy: Boolean
         get() = motor.isBusy
 
@@ -19,10 +23,10 @@ abstract class motor(
     }
 
     fun run(power: Double = 1.0) {
-        motor.power = power
+        powerCache.write(motor, power)
     }
 
     fun stop() {
-        motor.power = 0.0
+        powerCache.write(motor, 0.0)
     }
 }

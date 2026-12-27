@@ -32,7 +32,7 @@ class AutoRouteRunner(
         // Set hood position before enabling PWM: calling setPwmEnable() first on a fresh REV Hub
         // servo channel gets NACKed (SERVO_NOT_CONFIG_BEFORE_ENABLED) while caching PWM as enabled
         // for 500 ms, which causes setPosition() to skip enabling PWM.
-        robot.shooter.hood.setPosition(initHoodPosition)
+        robot.shooter.hood.forcePosition(initHoodPosition)
         robot.aimShooter(startPose)
         robot.enableHoodPwm()
     }

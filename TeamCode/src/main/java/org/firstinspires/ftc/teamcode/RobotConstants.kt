@@ -43,15 +43,30 @@ object RobotConstants {
     const val TRANSFER_REVERSE_POWER = -0.6
     const val TRANSFER_POWER_WHILE_INTAKING = 0.0
 
-    // Flywheel
+    // Flywheel (dual 6000 RPM bare motors on one shaft, RUN_WITHOUT_ENCODER)
+    // Run "Flywheel SysId Tuner" on the robot and paste its fitted FLYWHEEL_KS & FLYWHEEL_KV here.
     const val FLYWHEEL_REVERSED = true
     const val FLYWHEEL_TICKS_PER_REV = 28.0
     const val FLYWHEEL_RPM_TOLERANCE = 100.0
-    // const val FLYWHEEL_P = 0.0006
-    const val FLYWHEEL_P = 0.00045
-    const val FLYWHEEL_I = 0.0012
-    const val FLYWHEEL_D = 0.000015
-    const val FLYWHEEL_F = 0.0002
+    const val FLYWHEEL_NOMINAL_VOLTAGE = 12.0
+    const val FLYWHEEL_KS = 0.045
+    const val FLYWHEEL_KV = 0.00036
+    const val FLYWHEEL_P = 0.0018
+    const val FLYWHEEL_I = 0.0
+    const val FLYWHEEL_MAX_I_OUTPUT = 0.15
+    const val FLYWHEEL_BANG_BANG_RPM = 120.0
+    const val FLYWHEEL_DROP_ARM_RPM = 60.0
+    const val FLYWHEEL_DROP_TRIGGER_RPM = 80.0
+    const val FLYWHEEL_DROP_RELEASE_RPM = 45.0
+    const val FLYWHEEL_DROP_MAX_HOLD_SECONDS = 0.30
+
+    // Hardware write caching & loop timing
+    const val MOTOR_WRITE_CACHE_DELTA = 0.005
+    const val FLYWHEEL_WRITE_CACHE_DELTA = 0.002
+    const val SERVO_WRITE_CACHE_DELTA = 0.0015
+    const val BATTERY_POLL_SECONDS = 0.10
+    const val TELEOP_TELEMETRY_INTERVAL_SECONDS = 0.10
+    const val AUTO_TELEMETRY_INTERVAL_SECONDS = 0.15
 
     // Hood
     val HOOD_MIN_POSITION = minOf(Hood.START_POSITION, Hood.END_POSITION)
@@ -136,6 +151,7 @@ object RobotConstants {
     // Teleop
     const val TELEOP_SECONDS = 120.0
     const val PARK_WARNING_SECONDS = 100.0
+    const val USE_PACED_FEEDER_IN_TELEOP = true
 
     // Shot data logging
     const val SHOOTER_CONFIG_TAG = "v1"

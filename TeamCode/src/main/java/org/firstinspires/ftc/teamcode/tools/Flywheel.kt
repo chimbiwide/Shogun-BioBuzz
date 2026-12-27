@@ -9,38 +9,79 @@ import org.firstinspires.ftc.teamcode.RobotConstants
 import kotlin.math.abs
 
 /**
- * The flywheel: two motors on one shaft. Both motors always get the same power.
+ * The flywheel: two bare motors on one shaft (`RUN_WITHOUT_ENCODER`, `FLOAT`).
  *
- *   setPower(0.6) ...... both motors get 0.6 power, right now. No speed control.
- *   setRpm(3000.0) ..... ONE step of our speed control (PIDF on motor1's encoder). Call it EVERY loop
- *                        while you want that speed: it only changes the power when you call it.
- *   currentRpm() ....... how fast it really spins (motor1's encoder)
- *   motor1, motor2 ..... the SDK motors themselves
+ *   setPower(0.6) ...... both motors get 0.6 power directly (open-loop, disables velocity controller).
+ *   setRpm(2100.0) ..... runs one step of [FlywheelController]: dual-timescale voltage-compensated
+ *                        feedforward (`kS + kV`), error-scheduled velocity EMA, bang-bang spin-up &
+ *                        Gen-5 drop-lock recovery, anti-plugging `[0, 1]` clamp, and write caching.
+ *   currentRpm() ....... raw shaft speed in RPM (with automatic failover to motor2 encoder if motor1 drops out).
+ *
+ * Includes two dual-motor safety guards:
+ *  - Backup encoder failover (4410 BioBuzz): automatically switches to motor2's encoder if motor1 reads 0 while spinning.
+ *  - Motor-fight cutoff (BioHORS): cuts motor2 to 0 if the two encoders spin in opposite directions under load.
  */
 class Flywheel(
     hardwareMap: HardwareMap,
     flywheel1: String = RobotConstants.FLYWHEEL_MOTOR_1,
     flywheel2: String = RobotConstants.FLYWHEEL_MOTOR_2,
     direction: DcMotorSimple.Direction =
-        if (RobotConstants.FLYWHEEL_REVERSED) DcMotorSimple.Direction.REVERSE else DcMotorSimple.Direction.FORWARD
+        if (RobotConstants.FLYWHEEL_REVERSED) DcMotorSimple.Direction.REVERSE else DcMotorSimple.Direction.FORWARD,
+    private val battery: Battery = Battery(hardwareMap),
 ) {
     val motor1: DcMotorEx = hardwareMap.get(DcMotorEx::class.java, flywheel1)
     val motor2: DcMotorEx = hardwareMap.get(DcMotorEx::class.java, flywheel2)
 
-    /** The power we last sent to both motors (-1 to 1). */
-    var power = 0.0
+    val controller = FlywheelController(
+        ticksPerRev = RobotConstants.FLYWHEEL_TICKS_PER_REV,
+        kS = RobotConstants.FLYWHEEL_KS,
+        kV = RobotConstants.FLYWHEEL_KV,
+        kP = RobotConstants.FLYWHEEL_P,
+        kI = RobotConstants.FLYWHEEL_I,
+        maxIntegralOutput = RobotConstants.FLYWHEEL_MAX_I_OUTPUT,
+        nominalVoltage = RobotConstants.FLYWHEEL_NOMINAL_VOLTAGE,
+        bangBangThresholdRpm = RobotConstants.FLYWHEEL_BANG_BANG_RPM,
+        dropArmRpm = RobotConstants.FLYWHEEL_DROP_ARM_RPM,
+        dropTriggerRpm = RobotConstants.FLYWHEEL_DROP_TRIGGER_RPM,
+        dropReleaseRpm = RobotConstants.FLYWHEEL_DROP_RELEASE_RPM,
+        dropMaxHoldSeconds = RobotConstants.FLYWHEEL_DROP_MAX_HOLD_SECONDS,
+    )
+
+    private val motor1Cache = MotorPowerCache(RobotConstants.FLYWHEEL_WRITE_CACHE_DELTA)
+    private val motor2Cache = MotorPowerCache(RobotConstants.FLYWHEEL_WRITE_CACHE_DELTA)
+
+    /** The power we last commanded (-1 to 1 in open-loop; 0 to 1 in velocity control). */
+    var power: Double = 0.0
         private set
 
     /** The speed setRpm() is holding, in RPM. 0 after setPower() or stop(). */
-    var targetRpm = 0.0
+    var targetRpm: Double = 0.0
         private set
 
-    // The speed control's memory. Shown here so you can print it.
-    var errorRpm = 0.0          // target - current, at the last setRpm()
+    /** target - current at the last setRpm() step (RPM). */
+    var errorRpm: Double = 0.0
         private set
-    private var integral = 0.0
-    private var lastError = 0.0
+
+    /** Current state of [FlywheelController] (`OFF`, `SPINUP`, `DROP_LOCK`, `HOLD`). */
+    val mode: FlywheelController.Mode
+        get() = controller.mode
+
+    /** Last applied battery voltage feedforward scale factor. */
+    val voltageScale: Double
+        get() = controller.lastVoltageScale
+
+    /** True if motor1's encoder dropped out and speed control failed over to motor2's encoder. */
+    var usingBackupEncoder: Boolean = false
+        private set
+
+    /** True if motor1 and motor2 encoders spun in opposite directions under load; motor2 is latched off. */
+    var secondMotorFault: Boolean = false
+        private set
+
     private val stepTimer = ElapsedTime()
+    private var hasStepped = false
+    private var primaryDeadSeconds = 0.0
+    private var fightSeconds = 0.0
 
     init {
         motor1.zeroPowerBehavior = DcMotor.ZeroPowerBehavior.FLOAT
@@ -49,58 +90,74 @@ class Flywheel(
         motor1.direction = direction
         motor2.direction = direction
 
-        // We set the power ourselves. The encoder still measures the speed in this mode.
         motor1.mode = DcMotor.RunMode.RUN_WITHOUT_ENCODER
         motor2.mode = DcMotor.RunMode.RUN_WITHOUT_ENCODER
     }
 
-    /** Both motors get this power (-1 to 1) now. Turns the speed control off. */
+    /** Both motors get this power (-1 to 1) directly. Resets velocity control. */
     fun setPower(newPower: Double) {
         targetRpm = 0.0
         errorRpm = 0.0
-        integral = 0.0
-        lastError = 0.0
-        send(newPower)
+        hasStepped = false
+        controller.reset()
+        send(newPower.coerceIn(-1.0, 1.0))
     }
 
     /**
-     * One step of the speed control, toward this many RPM. 0 (or less) = setPower(0.0): the flywheel coasts.
-     *   power = P * error + I * (sum of error * seconds) + D * (change in error per second) + F * target
-     * with speeds in ticks per second (the gains in RobotConstants are for ticks per second).
+     * One step of closed-loop velocity control toward [rpm]. `rpm <= 0` coasts (`0.0` power).
+     * Pass [batteryVolts] if already polled this loop; otherwise uses the internal 10 Hz [battery].
      */
-    fun setRpm(rpm: Double) {
-        if (rpm <= 0.0) {
+    fun setRpm(rpm: Double, batteryVolts: Double = Double.NaN) {
+        if (rpm <= 0.0 || !rpm.isFinite()) {
             setPower(0.0)
             return
         }
-        targetRpm = rpm
 
-        // Time since the last step: one loop. On the first step (or after a long pause) use a normal loop time.
-        var dt = stepTimer.seconds()
-        stepTimer.reset()
-        if (dt <= 0.0 || dt > 0.1) {
-            dt = 0.02
+        val dt = if (!hasStepped) {
+            hasStepped = true
+            stepTimer.reset()
+            0.02
+        } else {
+            val elapsed = stepTimer.seconds()
+            stepTimer.reset()
+            if (elapsed <= 0.0 || elapsed > 0.1) 0.02 else elapsed
         }
 
-        val target = rpmToTicksPerSecond(rpm)
-        val error = target - motor1.velocity
-        integral += error * dt
-        val newPower = RobotConstants.FLYWHEEL_P * error +
-            RobotConstants.FLYWHEEL_I * integral +
-            RobotConstants.FLYWHEEL_D * (error - lastError) / dt +
-            RobotConstants.FLYWHEEL_F * target
-        lastError = error
-        errorRpm = ticksPerSecondToRpm(error)
+        val volts = if (batteryVolts.isFinite() && batteryVolts > 0.0) {
+            batteryVolts
+        } else {
+            battery.update()
+            battery.volts
+        }
 
+        val measuredTps = readVelocityTpsAndCheckHealth(dt)
+        targetRpm = rpm
+        val newPower = controller.calculate(
+            desiredRpm = rpm,
+            measuredVelocityTps = measuredTps,
+            batteryVolts = volts,
+            dtSeconds = dt,
+        )
+        errorRpm = controller.errorRpm
         send(newPower)
     }
 
-    /** How fast the flywheel is really spinning, in RPM (motor1's encoder). */
-    fun currentRpm(): Double {
-        return ticksPerSecondToRpm(motor1.velocity)
+    /** Raw measured shaft velocity in ticks/s (with automatic failover to motor2 if motor1 encoder failed). */
+    fun currentVelocityTps(): Double {
+        return if (usingBackupEncoder) motor2.velocity else motor1.velocity
     }
 
-    /** True when setRpm() is running and the speed is within FLYWHEEL_RPM_TOLERANCE of it. */
+    /** Raw measured shaft speed in RPM (used by ShotDetector for crisp ball-launch dip detection). */
+    fun currentRpm(): Double {
+        return controller.tpsToRpm(currentVelocityTps())
+    }
+
+    /** Filtered shaft speed in RPM from [FlywheelController]'s error-scheduled velocity EMA. */
+    fun filteredRpm(): Double {
+        return controller.tpsToRpm(controller.filteredVelocityTps)
+    }
+
+    /** True when setRpm() is running and the speed is within FLYWHEEL_RPM_TOLERANCE of target. */
     fun isAtSpeed(): Boolean {
         if (targetRpm <= 0.0) return false
         return abs(currentRpm() - targetRpm) < RobotConstants.FLYWHEEL_RPM_TOLERANCE
@@ -110,18 +167,49 @@ class Flywheel(
         setPower(0.0)
     }
 
+    private fun readVelocityTpsAndCheckHealth(dt: Double): Double {
+        val v1 = motor1.velocity
+        val v2 = motor2.velocity
+        val dtSafe = dt.coerceIn(0.0, 0.05)
+
+        // Motor-fight cutoff (BioHORS SecondShooterMotor): opposing velocities under drive power -> cut motor2.
+        if (!secondMotorFault && power >= FIGHT_MIN_POWER &&
+            ((v1 > FIGHT_MIN_TPS && v2 < -FIGHT_MIN_TPS) || (v1 < -FIGHT_MIN_TPS && v2 > FIGHT_MIN_TPS))
+        ) {
+            fightSeconds += dtSafe
+            if (fightSeconds >= FAULT_DEBOUNCE_SECONDS) {
+                secondMotorFault = true
+                motor2Cache.write(motor2, 0.0)
+            }
+        } else {
+            fightSeconds = 0.0
+        }
+
+        // Backup encoder failover (4410 BioBuzz): if motor1 reads dead while motor2 spins cleanly, fail over.
+        if (!usingBackupEncoder && !secondMotorFault &&
+            power >= ENCODER_FAILOVER_MIN_POWER && abs(v1) < 1.0 && abs(v2) >= 10.0
+        ) {
+            primaryDeadSeconds += dtSafe
+            if (primaryDeadSeconds >= FAULT_DEBOUNCE_SECONDS) {
+                usingBackupEncoder = true
+            }
+        } else if (abs(v1) >= 10.0) {
+            primaryDeadSeconds = 0.0
+        }
+
+        return if (usingBackupEncoder) v2 else v1
+    }
+
     private fun send(newPower: Double) {
         power = newPower.coerceIn(-1.0, 1.0)
-        motor1.power = power
-        motor2.power = power
+        motor1Cache.write(motor1, power)
+        motor2Cache.write(motor2, if (secondMotorFault) 0.0 else power)
     }
 
-    /** The SDK measures speed in encoder ticks per second: RPM * ticks per turn / 60 seconds. */
-    private fun rpmToTicksPerSecond(rpm: Double): Double {
-        return rpm * RobotConstants.FLYWHEEL_TICKS_PER_REV / 60.0
-    }
-
-    private fun ticksPerSecondToRpm(ticksPerSecond: Double): Double {
-        return ticksPerSecond * 60.0 / RobotConstants.FLYWHEEL_TICKS_PER_REV
+    companion object {
+        private const val FIGHT_MIN_POWER = 0.30
+        private const val FIGHT_MIN_TPS = 100.0
+        private const val ENCODER_FAILOVER_MIN_POWER = 0.25
+        private const val FAULT_DEBOUNCE_SECONDS = 0.25
     }
 }

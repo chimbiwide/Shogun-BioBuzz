@@ -22,6 +22,7 @@ class Hood(hardwareMap: HardwareMap) {
     }
 
     val servo: Servo = hardwareMap.get(Servo::class.java, RobotConstants.HOOD_SERVO)
+    private val servoCache = ServoPositionCache(RobotConstants.SERVO_WRITE_CACHE_DELTA)
 
     /** The servo position we last sent. Nothing is sent until you call a function below (nothing moves in INIT). */
     var position = START_POSITION
@@ -59,8 +60,15 @@ class Hood(hardwareMap: HardwareMap) {
         return RobotConstants.HOOD_DEGREES_AT_MIN_POSITION + fraction * angleRange
     }
 
+    /** Forces a direct servo write bypassing the write cache (useful before/after PWM enable in INIT). */
+    fun forcePosition(newPosition: Double) {
+        val clamped = newPosition.coerceIn(LOWER, UPPER)
+        position = clamped
+        servoCache.forceWrite(servo, clamped)
+    }
+
     private fun send(newPosition: Double) {
         position = newPosition
-        servo.position = newPosition
+        servoCache.write(servo, newPosition)
     }
 }

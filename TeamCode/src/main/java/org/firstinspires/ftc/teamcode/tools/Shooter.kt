@@ -20,10 +20,10 @@ import kotlin.math.abs
  * loop, or it overwrites what you sent.
  */
 class Shooter(hardwareMap: HardwareMap) {
-    val flywheel = Flywheel(hardwareMap)
+    val battery = Battery(hardwareMap)
+    val flywheel = Flywheel(hardwareMap, battery = battery)
     val hood = Hood(hardwareMap)
     val turret = Turret(hardwareMap)
-    val battery = Battery(hardwareMap)
 
     /** Trained MLP shot model loaded from `model_weights.json`, or null to use [ShotTable]. */
     var shotModel: ShotModel? = if (RobotConstants.USE_SHOT_MODEL) ShotModel.tryLoadDefault(hardwareMap) else null
@@ -144,13 +144,13 @@ class Shooter(hardwareMap: HardwareMap) {
     }
 
     private fun useDistance(distanceInches: Double, offAxisDeg: Double, batteryVolts: Double) {
+        val volts = if (batteryVolts.isFinite() && batteryVolts > 0.0) {
+            batteryVolts
+        } else {
+            battery.update()
+            battery.volts
+        }
         if (!lockSetting || !hasSetting) {
-            val volts = if (batteryVolts.isFinite()) {
-                batteryVolts
-            } else {
-                battery.update()
-                battery.volts
-            }
             val effectiveDistance = distanceInches + distanceTrimInches
             val model = shotModel
             val predicted = if (model != null) {
@@ -179,9 +179,9 @@ class Shooter(hardwareMap: HardwareMap) {
         hood.setPosition(hoodOverride ?: (setting.hoodPosition + hoodOffset))
         if (isOn) {
             val wantedRpm = (rpmOverride ?: (setting.flywheelRpm + rpmOffset)).coerceIn(0.0, RobotConstants.SET_MAX_RPM)
-            flywheel.setRpm(wantedRpm)
+            flywheel.setRpm(wantedRpm, volts)
         } else {
-            flywheel.setRpm(0.0)
+            flywheel.setRpm(0.0, volts)
         }
     }
 }
